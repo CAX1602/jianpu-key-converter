@@ -108,6 +108,13 @@
         </select>
         <span class="muted">仅当谱面高低音点整体差八度时使用</span>
       </div>
+      <div class="row">
+        <label class="lbl" for="pitchModeSel">五线谱音高口径：</label>
+        <select id="pitchModeSel">
+          <option value="written">按记谱音高（笛子谱推荐）</option>
+          <option value="sounding">按实际音高（计入乐器移调 &lt;transpose&gt;）</option>
+        </select>
+      </div>
       <div id="srcKeyInfo" class="muted"></div>
     </div>
 
@@ -127,7 +134,8 @@
           <tr><td>高低音点</td><td><code class="k">1'</code> = 高音 1，<code class="k">1''</code> = 倍高音；<code class="k">5,</code> = 低音 5，<code class="k">5,,</code> = 倍低音（也识别直接粘贴的 1̇、5̣）</td></tr>
           <tr><td>减时线（八分/十六分）</td><td><code class="k">5_</code> = 八分，<code class="k">5__</code> = 十六分；连续同组音符自动连减时线，加 <code class="k">;</code> 可强制断开</td></tr>
           <tr><td>附点</td><td><code class="k">5_.</code> = 附点八分，<code class="k">5.</code> = 附点四分</td></tr>
-          <tr><td>增时线（长音）</td><td><code class="k">5-</code> = 2 拍（1 条增时线），<code class="k">5--</code> = 3 拍，<code class="k">5---</code> = 4 拍；也可以分开写 <code class="k">5 - -</code>（长音不画附点）</td></tr>
+          <tr><td>增时线（长音）</td><td><code class="k">5-</code> = 2 拍（1 条增时线），<code class="k">5--</code> = 3 拍，<code class="k">5---</code> = 4 拍；也可以分开写 <code class="k">5 - -</code>（长音不画附点；同时写附点和增时线如 <code class="k">5.-</code> 会按总拍数拆成标准音符并用延音线连上并提示）</td></tr>
+          <tr><td>三连音等连音</td><td><code class="k">t3[ 5_ 6_ 7_ ]</code> = 一拍三连音（组内按记谱音符写 <code class="k">_</code>，自动画一条减时线并在上方标 3）；五连音写 <code class="k">t5[ ... ]</code> 以此类推</td></tr>
           <tr><td>延音线 / 连线</td><td><code class="k">5 ~ 5</code>（可跨小节、跨行）；连线用括号包住起止音，如 <code class="k">( 5 3 )</code></td></tr>
           <tr><td>双音（高低两行）</td><td><code class="k">低音:高音</code>，例如 <code class="k">6:2'_</code>（各自带升降号、高低音点）</td></tr>
           <tr><td>拍号与小节</td><td><code class="k">|</code> 划小节线；拍号直接写 <code class="k">3/4</code>（放小节开头或行首）；换行 = 简谱另起一行</td></tr>
@@ -142,6 +150,27 @@
       <button id="convertBtn" class="blue" type="button">立即转换</button>
       <span class="muted">修改目标调后自动更新预览</span>
     </div>
+    <div class="row" style="margin-top:4px">
+      <label class="lbl">笛子指法快捷换算：</label>
+      <select id="diziKeySel">
+        <option value="G" selected>G 调笛</option>
+        <option value="C">C 调笛</option>
+        <option value="D">D 调笛</option>
+        <option value="F">F 调笛</option>
+        <option value="E">E 调笛</option>
+        <option value="A">A 调笛</option>
+        <option value="Bb">降B 调笛</option>
+      </select>
+      <select id="diziTongSel">
+        <option value="5" selected>筒音作 5</option>
+        <option value="2">筒音作 2</option>
+        <option value="1">筒音作 1</option>
+        <option value="3">筒音作 3</option>
+        <option value="6">筒音作 6</option>
+      </select>
+      <button id="applyDiziPresetBtn" type="button">设为该指法对应的 1=</button>
+      <span id="diziHint" class="muted">例如 G 调笛筒音作 2 → 目标调自动设为 1=C</span>
+    </div>
   </div>
 
   <div id="errBox" class="err" style="display:none"></div>
@@ -150,9 +179,11 @@
     <div id="statusLine" class="status">准备就绪</div>
     <div id="warnBox" class="note ok">未发现问题</div>
     <div class="row">
-      <button id="downloadPngBtn" class="primary" type="button">下载简谱 PNG 图片</button>
+      <button id="downloadPngBtn" class="primary" type="button">下载简谱 PNG 长图</button>
+      <button id="downloadA4Btn" class="blue" type="button">下载 A4 分页打印图</button>
       <span id="imgDims" class="muted"></span>
     </div>
+    <div class="muted" style="margin-bottom:8px">A4 分页为 300dpi（2480×3508/页），一页直接给 PNG，多页自动打包成一个 ZIP（解压即得每页图片，方便直接打印）。文本与调号选择会自动记忆在本地浏览器（localStorage）。</div>
     <div class="canvasBox">
       <canvas id="scoreCanvas"></canvas>
     </div>
@@ -175,6 +206,8 @@
         <li><b>多声部文件</b>：上传后会出现「选择声部」下拉框，选你吹的那一行（如梆笛 / 短膜笛）；整行休止的声部在 MusicXML 里通常仍存在。</li>
         <li><b>小调怎么记</b>：简谱小调按关系大调记 <code class="k">1=</code>（例如 a 小调记 1=C，主音是 6）。五线谱含多声部复节奏时会合并到最多两行并给出提示，复杂复调建议先分声部导出。</li>
         <li><b>八度谱号</b>：高低音点按 MusicXML 里的音高值计算。若发现所有音整体差一个八度（例如声部用了带 8 的谱号导出后不符你的读法），用上方「八度整体偏移」升降一个八度即可。</li>
+        <li><b>拍号与减时线口径</b>：所有拍号下均以四分音符为减时线/增时线的基本单位——八分音符始终画一条减时线、二分音符一条增时线（如 6/8 拍里 1 个八分音符 = 半拍画 <code class="k">5_</code>，1 个四分音符 = 1 拍画 <code class="k">5</code>）。三连音等按原谱 <code class="k">time-modification</code> 画记谱减时线并标数字。</li>
+        <li><b>乐器移调（transpose）</b>：降 B 单簧管等移调乐器的五线谱，默认按「记谱音高」转换；若要按实际发声音高转换，请在上方切换「按实际音高」。</li>
         <li><b>图片 / PDF 五线谱为什么不支持</b>：拍照或扫描五线谱需要专门的识谱（OMR）识别，容易认错音高和节奏；MusicXML 是制谱软件直接导出的数字乐谱，音高节奏准确。</li>
         <li><b>传到手机 / 分享给别人</b>：这个文件本身就是全部程序，微信发文件后用手机浏览器（或电脑双击）打开即可使用；也可以托管到 GitHub Pages 变成网址。</li>
       </ul>
@@ -267,15 +300,56 @@
     '1.5': { ulv: 0, dot: true, dash: 0 },
   };
 
+  function isStandardSingle(B) {
+    B = Math.round(B * 100000) / 100000;
+    return !!DUR_TABLE[B] || (Number.isInteger(B) && B >= 1);
+  }
+
   function durationParams(B, warnings) {
     B = Math.round(B * 100000) / 100000;
     if (DUR_TABLE[B]) return Object.assign({}, DUR_TABLE[B], { B });
-    if (Number.isInteger(B) && B >= 2) {
-      return { ulv: 0, dot: false, dash: Math.min(B - 1, 8), B };
+    if (Number.isInteger(B) && B >= 2) return { ulv: 0, dot: false, dash: B - 1, B };
+    if (warnings) warnings.push('非常规时值 ' + B + ' 拍，已近似处理');
+    if (B >= 1) {
+      const base = Math.floor(B);
+      return { ulv: 0, dot: (B - base) > 0.25 && (B - base) < 0.75, dash: Math.max(0, base - 1), B };
     }
-    if (warnings) warnings.push('非常规时值 ' + B + ' 拍，已按最接近的音符近似');
     const lv = Math.max(1, Math.min(4, Math.round(Math.log2(1 / Math.max(B, 0.0625)))));
     return { ulv: lv, dot: false, dash: 0, B };
+  }
+
+  const STANDARD_PIECES = [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.375, 0.25, 0.1875, 0.125, 0.0625];
+  function splitBeatsStandard(B) {
+    if (isStandardSingle(B)) return [B];
+    const out = [];
+    let rest = B;
+    let guard = 0;
+    while (rest > 1e-6 && guard++ < 64) {
+      let p = null;
+      for (const u of STANDARD_PIECES) if (u <= rest + 1e-6) { p = u; break; }
+      if (!p) {
+        if (out.length) { rest = 0; break; }
+        break;
+      }
+      out.push(p);
+      rest = Math.round((rest - p) * 1000000) / 1000000;
+    }
+    return out.length ? out : [B];
+  }
+
+  function ulvFromType(ty) {
+    if (ty === '64th') return 4;
+    if (ty === '32nd') return 3;
+    if (ty === '16th') return 2;
+    if (ty === 'eighth') return 1;
+    return 0;
+  }
+
+  function defaultNormalNotes(actual) {
+    if (actual <= 2) return 1;
+    let p = 1;
+    while (p * 2 < actual) p *= 2;
+    return p;
   }
 
   function durSuffix(p) {
@@ -342,9 +416,52 @@
     } else { e.lo = null; e.hi = null; }
   }
 
-  function applyDur(e, B) {
+  function applyDur(e, B, keepShape) {
+    if (keepShape || e.tupletLabel) { e.B = B; return; }
     const dp = durationParams(B, null);
     e.ulv = dp.ulv; e.dot = dp.dot; e.dash = dp.dash; e.B = dp.B;
+  }
+
+  function expandNonStandard(ev, ties, warnings, warningsOnce) {
+    const out = [];
+    const mapLast = new Map();
+    let warnShown = false;
+    for (const e of ev) {
+      if ((e.k !== 'n' && e.k !== 'r') || e.tupletLabel || isStandardSingle(e.B)) { out.push(e); continue; }
+      const pieces = splitBeatsStandard(e.B);
+      if (pieces.length <= 1) { out.push(e); continue; }
+      const origTieMidis = e._tieMidis || [];
+      const subEv = [];
+      const origB = e.B;
+      pieces.forEach((pb, idx) => {
+        const sub = idx === 0 ? e : Object.assign({}, e);
+        applyDur(sub, pb);
+        sub.nb = idx === 0 ? e.nb : true;
+        sub._tieMidis = idx === pieces.length - 1 ? origTieMidis : [];
+        if (idx > 0) {
+          sub.accent = false;
+          sub.grace = null;
+          delete sub._graceSrc;
+          delete sub.tupletGroupId;
+          delete sub.tupletLabel;
+        }
+        subEv.push(sub);
+      });
+      subEv[subEv.length - 1]._endBeam = true;
+      mapLast.set(e, subEv[subEv.length - 1]);
+      for (let k = 0; k + 1 < subEv.length; k++) {
+        if (subEv[k].k === 'n') {
+          ties.push({ from: subEv[k], to: subEv[k + 1], midis: (subEv[k]._srcPitches || []).map(p => p.midi), _split: true });
+        }
+      }
+      for (const sub of subEv) out.push(sub);
+      if (!warnShown && warnings) {
+        warnings.push('部分记号不是单一标准时值（如同时写附点与增时线），已自动拆成标准音符并用延音线连接（如 ' +
+          Math.round(origB * 1000) / 1000 + ' 拍拆为 ' + pieces.join(' + ') + ' 拍）；若想写整 3 拍请直接写 5--');
+        warnShown = true;
+      }
+    }
+    return { ev: out, mapLast };
   }
 
   // 文本简谱解析：输出的是已按 dstKey 移调完成的 vm
@@ -365,7 +482,7 @@
     for (const rawLine of s.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line) continue;
-      const spaced = line.replace(/([|()~;])/g, ' $1 ').replace(/\s+/g, ' ').trim();
+      const spaced = line.replace(/t(\d+)\s*\[/g, ' t$1[ ').replace(/([|()~;\]])/g, ' $1 ').replace(/\s+/g, ' ').trim();
       const rawTokens = spaced ? spaced.split(' ') : [];
       const tokens = [];
       for (const t of rawTokens) {
@@ -378,6 +495,7 @@
       let lastNote = null;
       let tieFrom = null;
       let pendingNb = false;
+      const tupStack = [];
 
       const flush = () => {
         if (!ev.length) return;
@@ -418,6 +536,18 @@
           continue;
         }
         if (tk === ';') { pendingNb = true; continue; }
+        const tkm = tk.match(/^t(\d+)\[$/);
+        if (tkm) {
+          const n = parseInt(tkm[1], 10);
+          if (n < 2) { warnings.push('连音数至少为 2：' + tk); continue; }
+          tupStack.push({ actual: n, normal: defaultNormalNotes(n), label: String(n), id: 'tt-' + curKey.tonicPc + '-' + measures.length + '-' + ti });
+          continue;
+        }
+        if (tk === ']') {
+          if (tupStack.length) tupStack.pop();
+          else warnings.push('多余的 ] （前面没有对应的 tN[）');
+          continue;
+        }
         if (tk === '~') {
           if (lastNote) tieFrom = lastNote;
           else warnings.push('延音线 ~ 前面没有音符');
@@ -450,9 +580,12 @@
         const dotB = suffixSrc.indexOf('.') >= 0;
         const dashN = (suffixSrc.match(/-/g) || []).length;
         const B = (1 / Math.pow(2, ulvN)) * (dotB ? 1.5 : 1) + dashN;
-        if (restSrc === '0' || restSrc.indexOf(':') < 0 && restSrc.replace(/[#'|,]/g, '') === '0') {
+        const tup = tupStack.length ? tupStack[tupStack.length - 1] : null;
+        const effB = tup ? (B * tup.normal / tup.actual) : B;
+        if (restSrc === '0' || (restSrc.indexOf(':') < 0 && restSrc.replace(/[#'|,]/g, '') === '0')) {
           const r = { k: 'r' };
-          applyDur(r, B);
+          applyDur(r, effB, !!tup);
+          if (tup) { r.ulv = ulvN; r.dot = dotB; r.dash = dashN; r.tupletGroupId = tup.id; r.tupletLabel = tup.label; }
           ev.push(r);
           pendingNb = false;
           continue;
@@ -479,13 +612,15 @@
           k: 'n', lo: null, hi: null, accent: false, grace: null,
           _srcPitches: pitches, _srcKey: curKey,
         };
-        applyDur(ne, B);
+        applyDur(ne, effB, !!tup);
+        if (tup) { ne.ulv = ulvN; ne.dot = dotB; ne.dash = dashN; ne.tupletGroupId = tup.id; ne.tupletLabel = tup.label; }
         for (const open of slurStack) if (!open.from) open.from = ne;
         if (tieFrom) { ties.push({ from: tieFrom, to: ne, midis: tieFrom._srcPitches.slice(0, 1).map(p => p.midi) }); tieFrom = null; }
         if (pendingNb) { ne.nb = true; pendingNb = false; }
         ev.push(ne);
         lastNote = ne;
       }
+      if (tupStack.length) warnings.push('有连音标记 tN[ 未写闭合 ]，已按已输入范围画出连音括线');
       flush();
       if (slurStack.length) warnings.push('有未闭合的连线括号 (');
       if (measures.length) sysLists.push(measures);
@@ -493,6 +628,14 @@
 
     const allM = [];
     for (const l of sysLists) for (const m of l) allM.push(m);
+    const lastMap = new Map();
+    for (const m of allM) {
+      const r = expandNonStandard(m.ev, ties, warnings);
+      m.ev = r.ev;
+      for (const [a, b] of r.mapLast) lastMap.set(a, b);
+    }
+    for (const t of ties) if (!t._split && lastMap.has(t.from)) t.from = lastMap.get(t.from);
+    for (const sl of slurs) if (lastMap.has(sl.from)) sl.from = lastMap.get(sl.from);
     assignMeasureNumbers(allM);
     assignDisplayMeters(allM);
     checkBeats(allM, warnings);
@@ -649,6 +792,32 @@
     const slurOpen = new Map();
     const staffSel = opts.staff && opts.staff !== 'all' ? String(opts.staff) : null;
     const octShift = (parseInt(opts.octShift, 10) || 0) * 12;
+    const pitchMode = opts.pitchMode === 'sounding' ? 'sounding' : 'written';
+    const trans = { chromatic: 0, diatonic: 0, octave: 0 };
+    let transposeWarned = false;
+    const pitchInfoFromXml = (p) => {
+      const L = LETTER_NAMES.indexOf(textOf(child(p, 'step')));
+      const altEl = child(p, 'alter');
+      const alter = altEl ? parseInt(textOf(altEl), 10) || 0 : 0;
+      const oct = parseInt(textOf(child(p, 'octave')), 10);
+      if (L < 0 || isNaN(oct)) return null;
+      if (pitchMode === 'sounding') {
+        const midi = 12 * (oct + 1) + NAT_PC[L] + alter + (trans.chromatic + 12 * trans.octave);
+        let diat = trans.diatonic;
+        if (!diat) {
+          let best = 0, bd = 1e9;
+          for (let k = -7; k <= 7; k++) {
+            const q = Math.floor(k / 7), r = ((k % 7) + 7) % 7;
+            const semi = 12 * q + MAJ_SEMI[r];
+            const d = Math.abs(semi - trans.chromatic - 12 * trans.octave);
+            if (d < bd) { bd = d; best = k; }
+          }
+          diat = best;
+        }
+        return { midi: midi + octShift, letter: ((L + diat) % 7 + 7) % 7 };
+      }
+      return { midi: 12 * (oct + 1) + NAT_PC[L] + alter + octShift, letter: L };
+    };
 
     const measureEls = children(partEl, 'measure');
     for (let mi = 0; mi < measureEls.length; mi++) {
@@ -681,6 +850,12 @@
         }
         const st = child(at, 'staves');
         if (st) staves = parseInt(textOf(st), 10) || 1;
+        const trEl = child(at, 'transpose');
+        if (trEl) {
+          trans.chromatic = parseInt(textOf(child(trEl, 'chromatic')), 10) || 0;
+          trans.octave = parseInt(textOf(child(trEl, 'octave-change')), 10) || 0;
+          trans.diatonic = parseInt(textOf(child(trEl, 'diatonic')), 10) || 0;
+        }
       }
 
       const dynHere = [];
@@ -719,7 +894,13 @@
         multiVoiceWarned = true;
       }
 
+      if ((trans.chromatic !== 0 || trans.octave !== 0) && pitchMode === 'written' && !transposeWarned) {
+        warnings.push('此声部标有乐器移调（<transpose>，相差 ' + (trans.chromatic + 12 * trans.octave) + ' 半音），当前按「记谱音高」转换；如需实际发声音高可在上方切换');
+        transposeWarned = true;
+      }
+
       const slots = new Map();
+      let activeTup = null, tupCounter = 0;
       let pos = 0, maxPos = 0, lastOnset = null;
       const graceQueue = [];
 
@@ -759,11 +940,8 @@
         if (isGrace) {
           const p = child(nd, 'pitch');
           if (p) {
-            const L = LETTER_NAMES.indexOf(textOf(child(p, 'step')));
-            const altEl = child(p, 'alter');
-            const alter = altEl ? parseInt(textOf(altEl), 10) || 0 : 0;
-            const oct = parseInt(textOf(child(p, 'octave')), 10);
-            if (L >= 0 && !isNaN(oct)) graceQueue.push({ midi: 12 * (oct + 1) + NAT_PC[L] + alter + octShift, letter: L });
+            const gp = pitchInfoFromXml(p);
+            if (gp) graceQueue.push(gp);
           }
           continue;
         }
@@ -794,13 +972,7 @@
         } else {
           const p = child(nd, 'pitch');
           let pitchInfo = null;
-          if (p) {
-            const L = LETTER_NAMES.indexOf(textOf(child(p, 'step')));
-            const altEl = child(p, 'alter');
-            const alter = altEl ? parseInt(textOf(altEl), 10) || 0 : 0;
-            const oct = parseInt(textOf(child(p, 'octave')), 10);
-            if (L >= 0 && !isNaN(oct)) pitchInfo = { midi: 12 * (oct + 1) + NAT_PC[L] + alter + octShift, letter: L };
-          }
+          if (p) pitchInfo = pitchInfoFromXml(p);
           if (!pitchInfo) {
             if (!nonPitchedWarned) { warnings.push('部分音符缺少标准音高（unpitched/打击乐），已跳过'); nonPitchedWarned = true; }
           } else {
@@ -811,6 +983,26 @@
           }
         }
         if (accent) slot.accent = true;
+        if (!slot.btype) slot.btype = textOf(child(nd, 'type'));
+        if (!slot.dots) slot.dots = children(nd, 'dot').length;
+        const tmod = child(nd, 'time-modification');
+        if (tmod && !isChord) {
+          const actual = parseInt(textOf(child(tmod, 'actual-notes')), 10) || 3;
+          const normal = parseInt(textOf(child(tmod, 'normal-notes')), 10) || defaultNormalNotes(actual);
+          let tupStart = false, tupStop = false;
+          if (nt) {
+            for (const tu of deepChildren(nt, 'tuplet')) {
+              if (tu.getAttribute('type') === 'start') tupStart = true;
+              if (tu.getAttribute('type') === 'stop') tupStop = true;
+            }
+          }
+          if (!activeTup || activeTup.actual !== actual || activeTup.normal !== normal || tupStart) {
+            activeTup = { id: 'mt-' + mi + '-' + (tupCounter++), actual, normal, label: String(actual), count: 0 };
+          }
+          if (!slot.tupGroup) slot.tupGroup = activeTup;
+          activeTup.count++;
+          if (tupStop || activeTup.count >= activeTup.actual) activeTup = null;
+        }
         const bms = children(nd, 'beam').concat(deepChildren(nt, 'beam'));
         for (const bm of bms) {
           if ((bm.getAttribute('number') || '1') === '1' && textOf(bm) === 'begin') slot.beamBegin = true;
@@ -828,9 +1020,10 @@
       }
 
       const ordered = Array.from(slots.values()).sort((a, b) => a.pos - b.pos).filter(s => s.dur > 0 || s.pitches.length);
-      const beatUnitQuarters = 4 / meter[1];
+        const beatUnitQuarters = 1; // 减时线/增时线以四分音符为基本单位，与文本简谱及乐理定义一致
       const ev = [];
       const slotEventMap = new Map();
+      const splitTies = [];
       let cursor = 0;
 
       const pushRestGap = (gapDiv) => {
@@ -842,7 +1035,7 @@
           for (const u of units) if (u <= q + 1e-6) { picked = u; break; }
           if (!picked) break;
           const r = { k: 'r' };
-          applyDur(r, picked / beatUnitQuarters);
+          applyDur(r, picked);
           ev.push(r);
           q -= picked;
         }
@@ -862,14 +1055,30 @@
         } else {
           ne = { k: 'n', lo: null, hi: null, accent: s.accent, grace: null, _tieMidis: s.tieMidis, _srcPitches: dedupPitches(s.pitches), _srcKey: overrideSrcKey || curKey };
           applyDur(ne, b);
+          if (s.tupGroup) {
+            ne.ulv = ulvFromType(s.btype || 'eighth');
+            ne.dot = (s.dots || 0) > 0;
+            ne.dash = 0;
+            ne.tupletGroupId = s.tupGroup.id;
+            ne.tupletLabel = s.tupGroup.label;
+          }
           if (graceQueue.length) {
             ne._graceSrc = graceQueue.map(g => [g]);
             graceQueue.length = 0;
           }
           if (s.beamBegin) ne.nb = true;
+        }
+        if (!ne.tupletLabel) {
+          const ex = expandNonStandard([ne], splitTies, null);
+          for (const sub of ex.ev) {
+            sub._slotRef = s;
+            ev.push(sub);
+          }
+          slotEventMap.set(s, ex.ev[0]);
+        } else {
+          ev.push(ne);
           slotEventMap.set(s, ne);
         }
-        ev.push(ne);
         cursor = Math.max(cursor, s.pos + useDur);
       }
       if (maxPos > cursor + 1e-6) pushRestGap(maxPos - cursor);
@@ -881,6 +1090,7 @@
       if (hairpinHere) m.hairpin = hairpinHere;
       measures.push(m);
       m._slotMap = slotEventMap;
+      m._splitTies = splitTies;
     }
 
     const slotToEv = new Map();
@@ -888,6 +1098,7 @@
 
     // 延音线：tieStart 的槽位连到后面第一个含相同音高的事件（跨小节）
     const ties = [];
+    for (const m of measures) if (m._splitTies) for (const st of m._splitTies) ties.push(st);
     const allEvOrdered = [];
     for (const m of measures) for (const e of m.ev) allEvOrdered.push(e);
     for (let i = 0; i < allEvOrdered.length; i++) {
@@ -914,6 +1125,7 @@
     assignMeasureNumbers(measures);
     assignDisplayMeters(measures);
     checkBeats(measures, warnings);
+    if (ties.some(t => t._split)) warnings.push('部分音符因原谱时值或非标准拆分出现了多段延音相连（总时值不变）');
     if (sawMinor) warnings.push('原调号含小调（mode=minor），按关系大调 1= 记谱（主音唱作 6）');
 
     const breakSetM = new Set();
@@ -1003,9 +1215,15 @@
       for (const m of sys.measures) {
         const dbl = m.ev.some(e => e.k === 'n' && e.lo && e.hi);
         const toks = [];
-        let prevUl = false;
+        let prevUl = false, prevTup = null;
         for (const e of m.ev) {
-          if (e.nb && e.k === 'n' && e.ulv && prevUl) toks.push(';');
+          const tid = e.tupletGroupId || null;
+          if (tid !== prevTup) {
+            if (prevTup) toks.push(']');
+            if (tid) toks.push('t' + (e.tupletLabel || '3') + '[');
+            prevTup = tid;
+          }
+          if (e.nb && !e.tupletLabel && e.k === 'n' && e.ulv && prevUl) toks.push(';');
           if (slStart.has(e)) toks.push('(');
           if (e.k === 'mr') toks.push('r' + e.count);
           else if (e.k === 'r') toks.push('0' + durSuffix(e));
@@ -1015,6 +1233,7 @@
           if (e.k === 'n' && tieFromSet.has(e)) toks.push('~');
           prevUl = e.k === 'n' && !!e.ulv;
         }
+        if (prevTup) toks.push(']');
         const seg = [];
         if (m.m) seg.push(m.m[0] + '/' + m.m[1]);
         seg.push(toks.join(' '));
@@ -1107,12 +1326,89 @@
     return parseMusicXML(doc, opts);
   }
 
+  const CRC_TABLE = (function () {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  // 生成 store（不压缩）格式 ZIP，纯浏览器/Node 通用，UTF-8 文件名
+  function createZipStore(files) {
+    const enc = new TextEncoder();
+    const chunks = [];
+    const centrals = [];
+    let offset = 0;
+    const now = new Date();
+    const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() / 2) & 31);
+    const dosDate = (((now.getFullYear() - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+    for (const f of files) {
+      const nameBytes = enc.encode(f.name);
+      const data = f.data instanceof Uint8Array ? f.data : new Uint8Array(f.data);
+      const crc = crc32(data);
+      const lh = new Uint8Array(30);
+      const ldv = new DataView(lh.buffer);
+      ldv.setUint32(0, 0x04034b50, true);
+      ldv.setUint16(4, 20, true);
+      ldv.setUint16(6, 0x0800, true);
+      ldv.setUint16(8, 0, true);
+      ldv.setUint16(10, dosTime, true);
+      ldv.setUint16(12, dosDate, true);
+      ldv.setUint32(14, crc, true);
+      ldv.setUint32(18, data.length, true);
+      ldv.setUint32(22, data.length, true);
+      ldv.setUint16(26, nameBytes.length, true);
+      ldv.setUint16(28, 0, true);
+      chunks.push(lh, nameBytes, data);
+
+      const ch = new Uint8Array(46);
+      const cdv = new DataView(ch.buffer);
+      cdv.setUint32(0, 0x02014b50, true);
+      cdv.setUint16(4, 20, true);
+      cdv.setUint16(6, 20, true);
+      cdv.setUint16(8, 0x0800, true);
+      cdv.setUint16(10, 0, true);
+      cdv.setUint16(12, dosTime, true);
+      cdv.setUint16(14, dosDate, true);
+      cdv.setUint32(16, crc, true);
+      cdv.setUint32(20, data.length, true);
+      cdv.setUint32(24, data.length, true);
+      cdv.setUint16(28, nameBytes.length, true);
+      cdv.setUint32(42, offset, true);
+      centrals.push(ch, nameBytes);
+      offset += 30 + nameBytes.length + data.length;
+    }
+    let cSize = 0;
+    for (const c of centrals) cSize += c.length;
+    const eo = new Uint8Array(22);
+    const edv = new DataView(eo.buffer);
+    edv.setUint32(0, 0x06054b50, true);
+    edv.setUint16(8, files.length, true);
+    edv.setUint16(10, files.length, true);
+    edv.setUint32(12, cSize, true);
+    edv.setUint32(16, offset, true);
+    const all = chunks.concat(centrals, [eo]);
+    let total = 0;
+    for (const a of all) total += a.length;
+    const out = new Uint8Array(total);
+    let p = 0;
+    for (const a of all) { out.set(a, p); p += a.length; }
+    return out;
+  }
+
   const API = {
     NAT_PC, MAJ_SEMI, LETTER_NAMES, keyFromName, keyFromFifths, diatonicAlter, doMidiOf,
     pitchToSpec, specLabel, durationParams, durSuffix, specToMidi, specToLetter,
     transposePitch, transposeSpecInKey, parseJianpuText, retargetTextVm, parseMusicXML,
     retargetXmlVm, listParts, serializeText, checkBeats, uniq, estMeasureWidth,
-    readScoreTextFromBytes, listZipEntries, parseMusicXmlString,
+    readScoreTextFromBytes, listZipEntries, parseMusicXmlString, createZipStore, splitBeatsStandard, isStandardSingle, ulvFromType,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.JianpuCore = API;
@@ -1388,14 +1684,43 @@
       }
       gx = gx - gn + gg;
       const run = [];
+      let runGid = null;
+      const flushRun = () => { if (run.length) { beam(ctx, ws, run, M.ev, R, v); run.length = 0; } runGid = null; };
       for (let i = 0; i < M.ev.length; i++) {
         const ev = M.ev[i];
         if (ev.k === 'n' && ev.ulv) {
-          if (run.length && ev.nb) { beam(ctx, ws, run, M.ev, R, v); run.length = 0; }
+          const gid = ev.tupletGroupId || null;
+          if (run.length && (ev.nb || gid !== runGid)) flushRun();
           run.push(i);
-        } else if (run.length) { beam(ctx, ws, run, M.ev, R, v); run.length = 0; }
+          runGid = gid;
+          if (ev._endBeam) flushRun();
+        } else if (run.length) flushRun();
       }
       if (run.length) beam(ctx, ws, run, M.ev, R, v);
+
+      // 连音括线（三连音等）：连续同 tupletGroupId 的段落上方画「── 3 ──」
+      let ti = 0;
+      while (ti < M.ev.length) {
+        const gid = M.ev[ti].tupletGroupId;
+        if (!gid) { ti++; continue; }
+        let tj = ti;
+        while (tj + 1 < M.ev.length && M.ev[tj + 1].tupletGroupId === gid) tj++;
+        const x1 = ws[ti][0] - 2, x2 = ws[tj][0] + ws[tj][1] + 2;
+        const mid = (x1 + x2) / 2;
+        const label = M.ev[ti].tupletLabel || '3';
+        const yLine = (v === 'd' ? R.hi : R.s) - 44;
+        ctx.font = '28px ' + FONT_SANS;
+        const lw = ctx.measureText(label).width;
+        const gap = Math.max(16, lw / 2 + 10);
+        line(ctx, x1, yLine, mid - gap, yLine, 3);
+        if (x2 - x1 > 2 * gap + 6) line(ctx, mid + gap, yLine, x2, yLine, 3);
+        line(ctx, x1, yLine, x1, yLine + 8, 2);
+        line(ctx, x2, yLine, x2, yLine + 8, 2);
+        ctx.fillStyle = 'black';
+        ctx.textBaseline = 'top';
+        ctx.fillText(label, mid - lw / 2, yLine - 28);
+        ti = tj + 1;
+      }
 
       const dynRow = oy + 210;
       if (M.dyn && M.dyn.length) {
@@ -1473,21 +1798,18 @@
     return M.ev.some(e => e.k === 'n' && e.lo && e.hi);
   }
 
-  // 主入口：在给定 canvas 上绘制（或 measurementOnly 计算宽度）
-  function renderToCanvas(canvas, vm, opts) {
-    opts = opts || {};
-    const fnt = makeFonts();
-    const scratchW = 16000;
-    let scratch = opts.scratchCanvas || null;
-    if (!scratch) {
-      scratch = typeof OffscreenCanvas !== 'undefined'
-        ? new OffscreenCanvas(scratchW, 10000)
-        : (canvas.ownerDocument ? canvas.ownerDocument.createElement('canvas') : canvas);
-    }
-    const sctx = scratch.getContext('2d');
+  // 干跑测量上下文：拦截所有绘制调用，只保留 measureText，避免分配超大临时位图
+  function makeDryCtx(baseCtx) {
+    return {
+      font: '', fillStyle: '', strokeStyle: '', lineWidth: 1, textBaseline: 'top',
+      measureText(t) { return baseCtx.measureText(t); },
+      setTransform() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+      stroke() {}, fill() {}, ellipse() {}, fillText() {},
+    };
+  }
 
-    const nSys = vm.systems.length;
-    const sysH = vm.systems.map(S => {
+  function sysHeightsOf(vm) {
+    return vm.systems.map(S => {
       let h = 0;
       for (const M of S.measures) {
         const dbl = M.ev.some(e => e.k === 'n' && e.lo);
@@ -1495,79 +1817,31 @@
       }
       return Math.max(330, h + 110);
     });
-    const ys = [];
-    let acc = C.OY0;
-    for (let i = 0; i < nSys; i++) { ys.push(acc); acc += sysH[i]; }
-    const logicalH = Math.ceil(acc + 60);
+  }
 
-    // 第一遍：自然宽度
-    const natEnd = [];
-    for (let si = 0; si < nSys; si++) {
-      natEnd.push(drawSystem(sctx, fnt, vm, si, ys[si], C.GN, C.GG, C.GB, null, null).endX);
-    }
-    const contentRight = C.WMIN - C.RIGHT;
-    const scales = [];
-    for (let si = 0; si < nSys; si++) {
-      const S = vm.systems[si];
-      let fl = 0;
-      for (const M of S.measures) fl += (M.ev.length ? (M.ev.length - 1) * C.GN : 0) + C.GG + 2 * C.GB;
-      const fx = natEnd[si] - C.X0 - fl;
-      scales.push(Math.min(1.6, Math.max(0.85, (contentRight - C.X0 - fx) / fl)));
-    }
-    // 第二遍：计算缩放后的最大右边界
-    let maxEnd = 0;
-    for (let si = 0; si < nSys; si++) {
-      const s = scales[si];
-      const r = drawSystem(sctx, fnt, vm, si, ys[si], C.GN * s, C.GG * s, C.GB * s, null, null);
-      maxEnd = Math.max(maxEnd, r.endX - C.GB * s);
-    }
-    const W = Math.max(C.WMIN, Math.ceil(maxEnd + C.RIGHT));
-
-    canvas.width = W * 2;
-    canvas.height = logicalH * 2;
-    if (canvas.style) {
-      canvas.style.width = (opts.cssWidth || Math.round(W / 2)) + 'px';
-      canvas.style.height = 'auto';
-    }
-
-
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(2, 0, 0, 2, 0, 0);
-    ctx.fillStyle = 'white';
-    ctx.fillRect(0, 0, W, logicalH);
-
-    // 表头
+  function drawHeaderBlock(ctx, fnt, vm, full) {
     ctx.fillStyle = 'black';
     ctx.textBaseline = 'top';
     ctx.font = fnt.title;
     const titleText = vm.title
       ? (vm.title + '  小节 ' + (vm.measureRange ? vm.measureRange[0] + '-' + vm.measureRange[1] : ''))
-      : ('调号转换结果  1=' + vm.dstKey.name + (vm.measureRange ? '  小节 ' + vm.measureRange[0] + '-' + vm.measureRange[1] : ''));
-    ctx.fillText(titleText, 70, 42);
-    ctx.font = fnt.head;
-    ctx.fillText('1=' + vm.dstKey.name, 70, 100);
-    if (vm.tempo) {
-      const tx = 70 + 130;
-      ctx.beginPath();
-      ctx.ellipse(tx + 8, 122, 8, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      line(ctx, tx + 15, 118, tx + 15, 94, 3);
-      ctx.fillText('=' + vm.tempo, tx + 24, 100);
-    }
-
-    const posMap = new Map();
-    const measureOf = new Map();
-    for (let si = 0; si < nSys; si++) {
-      for (const M of vm.systems[si].measures) {
-        for (const e of M.ev) measureOf.set(e, { si, M });
+      : ('调号转换结果' + (vm.measureRange ? '  小节 ' + vm.measureRange[0] + '-' + vm.measureRange[1] : ''));
+    ctx.fillText(full ? titleText : ('1=' + vm.dstKey.name + (vm.title ? '  ' + vm.title.split('\n')[0] : '')), 70, full ? 42 : 48);
+    if (full) {
+      ctx.font = fnt.head;
+      ctx.fillText('1=' + vm.dstKey.name, 70, 100);
+      if (vm.tempo) {
+        const tx = 70 + 130;
+        ctx.beginPath();
+        ctx.ellipse(tx + 8, 122, 8, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        line(ctx, tx + 15, 118, tx + 15, 94, 3);
+        ctx.fillText('=' + vm.tempo, tx + 24, 100);
       }
     }
-    for (let si = 0; si < nSys; si++) {
-      const s = scales[si];
-      drawSystem(ctx, fnt, vm, si, ys[si], C.GN * s, C.GG * s, C.GB * s, posMap, null);
-    }
+  }
 
-    // 延音线
+  function drawTiesAndSlurs(ctx, vm, posMap, measureOf, W) {
     for (const t of (vm.ties || [])) {
       const A = posMap.get(t.from), B = posMap.get(t.to);
       if (!A || !B || A === B) continue;
@@ -1592,7 +1866,6 @@
         }
       }
     }
-    // 连线（slur）
     for (const sl of (vm.slurs || [])) {
       const A = posMap.get(sl.from), B = posMap.get(sl.to);
       if (!A || !B || A === B) continue;
@@ -1606,11 +1879,166 @@
         drawArcY(ctx, A, B, yA, yB, 't', W, !!(mA && mB && mA.si !== mB.si));
       }
     }
-
-    return { W, H: logicalH, scales };
   }
 
-  const API = { renderToCanvas, makeFonts };
+  function makeMeasureOf(vm) {
+    const m = new Map();
+    vm.systems.forEach((S, si) => S.measures.forEach(M => M.ev.forEach(e => m.set(e, { si, M }))));
+    return m;
+  }
+
+  // 自适应高度的单张长图（自动限制像素总量与边长，兼容手机 Safari 画布上限）
+  function renderToCanvas(canvas, vm, opts) {
+    opts = opts || {};
+    const fnt = makeFonts();
+    const scratchCanvas = opts.scratchCanvas || (canvas.ownerDocument ? canvas.ownerDocument.createElement('canvas') : canvas);
+    const sctx = makeDryCtx(scratchCanvas.getContext('2d'));
+
+    const sysH = sysHeightsOf(vm);
+    const ys = [];
+    let acc = C.OY0;
+    for (let i = 0; i < sysH.length; i++) { ys.push(acc); acc += sysH[i]; }
+    const logicalH = Math.ceil(acc + 60);
+
+    const natEnd = [];
+    for (let si = 0; si < vm.systems.length; si++) {
+      natEnd.push(drawSystem(sctx, fnt, vm, si, ys[si], C.GN, C.GG, C.GB, null, null).endX);
+    }
+    const contentRight = C.WMIN - C.RIGHT;
+    const scales = [];
+    for (let si = 0; si < vm.systems.length; si++) {
+      const S = vm.systems[si];
+      let fl = 0;
+      for (const M of S.measures) fl += (M.ev.length ? (M.ev.length - 1) * C.GN : 0) + C.GG + 2 * C.GB;
+      const fx = natEnd[si] - C.X0 - fl;
+      scales.push(Math.min(1.6, Math.max(0.85, (contentRight - C.X0 - fx) / fl)));
+    }
+    let maxEnd = 0;
+    for (let si = 0; si < vm.systems.length; si++) {
+      const s = scales[si];
+      const r = drawSystem(sctx, fnt, vm, si, ys[si], C.GN * s, C.GG * s, C.GB * s, null, null);
+      maxEnd = Math.max(maxEnd, r.endX - C.GB * s);
+    }
+    const W = Math.max(C.WMIN, Math.ceil(maxEnd + C.RIGHT));
+
+    const maxPx = opts.maxPixels || 14000000;
+    const maxSide = 8192;
+    let PR = Math.min(2, maxSide / W, maxSide / logicalH, Math.sqrt(maxPx / (W * logicalH)));
+    PR = Math.max(0.25, Math.round(PR * 1000) / 1000);
+    canvas.width = Math.max(1, Math.round(W * PR));
+    canvas.height = Math.max(1, Math.round(logicalH * PR));
+    if (canvas.style) {
+      canvas.style.width = '100%';
+      canvas.style.height = 'auto';
+    }
+
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(PR, 0, 0, PR, 0, 0);
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, W, logicalH);
+    drawHeaderBlock(ctx, fnt, vm, true);
+
+    const posMap = new Map();
+    for (let si = 0; si < vm.systems.length; si++) {
+      const s = scales[si];
+      drawSystem(ctx, fnt, vm, si, ys[si], C.GN * s, C.GG * s, C.GB * s, posMap, null);
+    }
+    drawTiesAndSlurs(ctx, vm, posMap, makeMeasureOf(vm), W);
+    return { W, H: logicalH, PR, scales };
+  }
+
+  function canvasToPngBytes(cv) {
+    return new Promise((resolve, reject) => {
+      cv.toBlob(b => {
+        if (!b) { reject(new Error('页面转 PNG 失败')); return; }
+        b.arrayBuffer().then(ab => resolve(new Uint8Array(ab)), reject);
+      }, 'image/png');
+    });
+  }
+
+  // A4 300dpi 分页导出（2480×3508/页），单页直接返回 PNG，多页打包为无压缩 ZIP 节省内存与时间
+  async function renderA4Pages(vm, opts) {
+    opts = opts || {};
+    const fnt = makeFonts();
+    const doc = opts.document || (typeof document !== 'undefined' ? document : null);
+    const pageCanvas = opts.canvas || doc.createElement('canvas');
+    const W_A4 = 2480, H_A4 = 3508, OY_A4 = 210;
+    pageCanvas.width = W_A4;
+    pageCanvas.height = H_A4;
+    const scratchCanvas = opts.scratchCanvas || pageCanvas;
+    const sctx = makeDryCtx(scratchCanvas.getContext('2d'));
+
+    // 按页高度贪心分组
+    const S = vm.systems;
+    const sH = sysHeightsOf(vm);
+    const availH = H_A4 - OY_A4 - 130;
+    const groups = [];
+    let cur = [], hAcc = 0;
+    for (let i = 0; i < S.length; i++) {
+      if (cur.length && hAcc + sH[i] > availH) { groups.push(cur); cur = []; hAcc = 0; }
+      cur.push(i);
+      hAcc += sH[i];
+    }
+    if (cur.length) groups.push(cur);
+
+    const totalPages = groups.length;
+    const outBytes = [];
+    const contentRight = W_A4 - 80;
+    const measureOf = makeMeasureOf(vm);
+
+    for (let pi = 0; pi < totalPages; pi++) {
+      const idxList = groups[pi];
+      const ys = [];
+      let acc = OY_A4;
+      for (const i of idxList) { ys.push(acc); acc += sH[i]; }
+
+      // 用临时视图子集索引绘制（drawSystem 接收 si 对应 vm.systems，因此临时包装 vm）
+      const subVm = Object.assign({}, vm, { systems: idxList.map(i => S[i]) });
+      const natEnd = [];
+      for (let k = 0; k < subVm.systems.length; k++) {
+        natEnd.push(drawSystem(sctx, fnt, subVm, k, ys[k], C.GN, C.GG, C.GB, null, null).endX);
+      }
+      const scales = [];
+      for (let k = 0; k < subVm.systems.length; k++) {
+        let fl = 0;
+        for (const M of subVm.systems[k].measures) fl += (M.ev.length ? (M.ev.length - 1) * C.GN : 0) + C.GG + 2 * C.GB;
+        const fx = natEnd[k] - C.X0 - fl;
+        scales.push(Math.min(1.6, Math.max(0.62, (contentRight - C.X0 - fx) / fl)));
+      }
+
+      const ctx = pageCanvas.getContext('2d');
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, W_A4, H_A4);
+      drawHeaderBlock(ctx, fnt, vm, pi === 0);
+
+      const posMap = new Map();
+      for (let k = 0; k < subVm.systems.length; k++) {
+        const s = scales[k];
+        drawSystem(ctx, fnt, subVm, k, ys[k], C.GN * s, C.GG * s, C.GB * s, posMap, null);
+      }
+      drawTiesAndSlurs(ctx, subVm, posMap, measureOf, W_A4);
+
+      ctx.font = fnt.head;
+      ctx.fillStyle = 'black';
+      ctx.textBaseline = 'top';
+      const pgText = '第 ' + (pi + 1) + ' / ' + totalPages + ' 页';
+      const pw = ctx.measureText(pgText).width;
+      ctx.fillText(pgText, (W_A4 - pw) / 2, H_A4 - 82);
+
+      outBytes.push(await canvasToPngBytes(pageCanvas));
+    }
+
+    if (outBytes.length === 1) {
+      return { mode: 'png', data: outBytes[0], filename: '简谱_1=' + vm.dstKey.name + '.png', pages: 1 };
+    }
+    const core = root.JianpuCore || (typeof require !== 'undefined' ? require('./core.js') : null);
+    const entries = outBytes.map((data, i) => ({ name: '第' + (i + 1) + '页.png', data }));
+    const zipData = core.createZipStore(entries);
+    return { mode: 'zip', data: zipData, filename: '简谱_1=' + vm.dstKey.name + '_A4分页.zip', pages: outBytes.length };
+  }
+
+  const API = { renderToCanvas, makeFonts, renderA4Pages, createZipStore: null };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.JianpuRender = API;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1680,9 +2108,22 @@
     sel.value = current;
   }
 
+  const LS_KEYS = { text: 'jianpuConv.text', src: 'jianpuConv.srcKey', dst: 'jianpuConv.dstKey' };
+  function lsGet(k) { try { return window.localStorage ? localStorage.getItem(k) : null; } catch (e) { return null; } }
+  function lsSet(k, v) { try { if (window.localStorage) localStorage.setItem(k, v); } catch (e) { /* file:// 或隐私模式可能禁用 */ } }
+  function hasKeyOption(sel, val) { return Array.from(sel.options).some(o => o.value === val); }
+
   fillKeySelect($('srcKeySel'), 'C');
   fillKeySelect($('dstKeySel'), 'C');
-  $('textInput').value = SAMPLE_TEXT;
+  const savedText = lsGet(LS_KEYS.text), savedSrc = lsGet(LS_KEYS.src), savedDst = lsGet(LS_KEYS.dst);
+  $('textInput').value = savedText !== null ? savedText : SAMPLE_TEXT;
+  if (savedSrc && hasKeyOption($('srcKeySel'), savedSrc)) $('srcKeySel').value = savedSrc;
+  if (savedDst && hasKeyOption($('dstKeySel'), savedDst)) $('dstKeySel').value = savedDst;
+  function savePrefs() {
+    lsSet(LS_KEYS.text, $('textInput').value);
+    lsSet(LS_KEYS.src, $('srcKeySel').value);
+    lsSet(LS_KEYS.dst, $('dstKeySel').value);
+  }
 
   const state = {
     mode: 'text',
@@ -1737,6 +2178,7 @@
           partId: $('partSel').value || undefined,
           staff: $('staffSel').value,
           octShift: $('octShiftSel').value,
+          pitchMode: $('pitchModeSel') ? $('pitchModeSel').value : 'written',
         });
       }
       if (!vm.systems.length || !vm.measureRange) {
@@ -1750,6 +2192,7 @@
       // 预览自适应容器宽度，导出仍是 2 倍高清像素
       canvas.style.width = '100%';
       canvas.style.height = 'auto';
+      savePrefs();
 
       const range = vm.measureRange;
       $('statusLine').textContent =
@@ -1832,10 +2275,12 @@
   $('staffSel').addEventListener('change', runConvert);
   $('octShiftSel').addEventListener('change', runConvert);
   $('textInput').addEventListener('input', scheduleConvert);
+  if ($('pitchModeSel')) $('pitchModeSel').addEventListener('change', runConvert);
   $('convertBtn').addEventListener('click', runConvert);
 
   $('fillSampleBtn').addEventListener('click', () => {
     $('textInput').value = SAMPLE_TEXT;
+    lsSet(LS_KEYS.text, SAMPLE_TEXT);
     setTab('text');
   });
 
@@ -1866,6 +2311,59 @@
   });
   drop.addEventListener('click', () => fileInput.click());
 
+  function ensureDstKeyOption(name) {
+    const dstSel = $('dstKeySel');
+    if (!hasKeyOption(dstSel, name)) {
+      const o = document.createElement('option');
+      o.value = name;
+      o.textContent = '1=' + name;
+      dstSel.appendChild(o);
+    }
+    dstSel.value = name;
+  }
+
+  if ($('applyDiziPresetBtn')) {
+    $('applyDiziPresetBtn').addEventListener('click', () => {
+      // G调笛筒音作5 -> 1=G：筒音音高 = 笛调下方纯五度（pc + 7）
+      const DIZI_PC = { G: 7, C: 0, D: 2, E: 4, F: 5, A: 9, Bb: 10 };
+      const MAJ = [0, 2, 4, 5, 7, 9, 11];
+      const dk = $('diziKeySel').value;
+      const tong = parseInt($('diziTongSel').value, 10);
+      const pcTong = ((DIZI_PC[dk] + 7) % 12 + 12) % 12;
+      const pcDo = ((pcTong - MAJ[tong - 1]) % 12 + 12) % 12;
+      let name = null;
+      for (const [val] of KEY_OPTIONS) {
+        if (Core.keyFromName(val).tonicPc === pcDo) { name = val; break; }
+      }
+      if (!name) name = Core.keyFromFifths(0).name; // 理论不会到这，12 候选覆盖全部半音
+      ensureDstKeyOption(name);
+      runConvert();
+      $('diziHint').textContent = '→ 目标调已设为 1=' + name + '（' + dk + ' 调笛筒音作 ' + tong + '）';
+    });
+  }
+
+  if ($('downloadA4Btn')) {
+    $('downloadA4Btn').addEventListener('click', async () => {
+      if (!state.vm) return;
+      const btn = $('downloadA4Btn');
+      btn.disabled = true;
+      const oldText = btn.textContent;
+      btn.textContent = '正在生成 A4 分页…';
+      try {
+        await new Promise(r => setTimeout(r, 30));
+        const res = await Render.renderA4Pages(state.vm);
+        const mime = res.mode === 'zip' ? 'application/zip' : 'image/png';
+        downloadBlob(new Blob([res.data], { type: mime }), res.filename);
+        btn.textContent = '已导出 ' + res.pages + ' 页 ✓';
+        setTimeout(() => { btn.textContent = oldText; btn.disabled = false; }, 1800);
+      } catch (err) {
+        btn.textContent = oldText;
+        btn.disabled = false;
+        showError('A4 分页导出失败：' + (err && err.message ? err.message : String(err)));
+      }
+    });
+  }
+
   $('downloadPngBtn').addEventListener('click', () => {
     const canvas = $('scoreCanvas');
     canvas.toBlob(blob => {
@@ -1894,6 +2392,7 @@
   // 供自动化测试调用的接口
   window.__converter = {
     SAMPLE_TEXT, SAMPLE_XML,
+    getVm() { return state.vm; },
     loadXmlString(str, name) {
       const doc = new DOMParser().parseFromString(str, 'application/xml');
       state.xmlDoc = doc;

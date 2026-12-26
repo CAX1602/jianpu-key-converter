@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>简谱 / 五线谱 调号转换器（1= 任意调）</title>
+<style>
+  * { box-sizing: border-box; }
+  html { color-scheme: light; -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: #f4f6f9; color: #1e2430;
+    font-family: "Microsoft YaHei", "PingFang SC", "HarmonyOS Sans", sans-serif;
+    line-height: 1.55;
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; padding: 18px 16px 48px; }
+  h1 { font-size: 24px; margin: 4px 0 6px; }
+  .sub { color: #5a6474; font-size: 14px; margin-bottom: 14px; }
+  .card { background: #fff; border: 1px solid #dde2ea; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+  .rule { background: #eef5ff; border-left: 4px solid #3b82f6; padding: 10px 12px; border-radius: 6px; font-size: 14px; margin-bottom: 14px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tab { padding: 10px 20px; border-radius: 8px; border: 1px solid #ccd4e0; background: #f8fafc; cursor: pointer; font-size: 16px; font-weight: bold; }
+  .tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 10px 0; }
+  label.lbl { font-weight: bold; font-size: 15px; }
+  select, input[type="file"], textarea, button { font-family: inherit; font-size: 16px; }
+  select { padding: 8px 10px; border: 1px solid #bfc8d6; border-radius: 8px; background: #fff; color: #1e2430; }
+  button { padding: 10px 18px; border-radius: 8px; border: 1px solid #c3ccd9; background: #fff; color: #1e2430; cursor: pointer; font-weight: bold; }
+  button:hover { background: #f0f5ff; }
+  button.primary { background: #16a34a; color: #fff; border-color: #16a34a; }
+  button.primary:hover { background: #15803d; }
+  button.blue { background: #2563eb; color: #fff; border-color: #2563eb; }
+  textarea {
+    width: 100%; padding: 10px; border: 1px solid #bfc8d6; border-radius: 8px;
+    font-family: Consolas, "Microsoft YaHei", monospace; font-size: 16px; background: #fff; color: #111; line-height: 1.6;
+  }
+  .drop {
+    border: 2px dashed #9fb3d1; border-radius: 10px; padding: 22px 14px; text-align: center;
+    background: #f8fbff; cursor: pointer; margin-bottom: 10px; font-size: 15px;
+  }
+  .drop.drag { background: #dbeafe; border-color: #2563eb; }
+  .muted { color: #64748b; font-size: 13px; }
+  .status { font-size: 15px; font-weight: bold; color: #0f3d2e; margin: 8px 0; }
+  .note { padding: 10px 12px; border-radius: 8px; font-size: 14px; white-space: pre-wrap; max-height: 220px; overflow: auto; margin: 8px 0; }
+  .note.ok { background: #ecfdf5; color: #166534; border: 1px solid #bbf7d0; }
+  .note.warn { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+  .err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; padding: 10px 12px; border-radius: 8px; margin: 8px 0; font-size: 14px; }
+  .canvasBox { width: 100%; overflow-x: auto; background: #fff; border: 1px solid #d5dce6; border-radius: 8px; padding: 8px; text-align: center; }
+  #scoreCanvas { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  table.help { border-collapse: collapse; width: 100%; font-size: 14px; }
+  table.help td, table.help th { border: 1px solid #dde3ec; padding: 6px 8px; text-align: left; vertical-align: top; }
+  code.k { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-family: Consolas, monospace; }
+  details summary { cursor: pointer; font-weight: bold; font-size: 15px; padding: 4px 0; }
+  @media (max-width: 640px) {
+    h1 { font-size: 20px; }
+    button { padding: 10px 12px; }
+    .card { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>简谱 / 五线谱 调号转换器</h1>
+  <div class="sub">纯本地网页运行，文件不会上传到任何服务器，断网也能用。输出 <b>1=C 等任意调</b> 的简谱（减时线在下、高低音点在上/下、长音用增时线）。</div>
+
+  <div class="rule">
+    <b>转换规则（音高不变，唱名变）：</b>音符的实际音高保持不变，按目标调的 <code class="k">1=</code> 重新写数字和高低音点。
+    例如 <b>A 这个音</b>在 1=C 里写作 <b>6</b>，改到 1=G 里就写作 <b>2</b>；五线谱直接按谱面音高转。
+    要给 G 调笛筒音作 2 用，就把目标调设为 <b>1=C</b>。
+  </div>
+
+  <div class="card">
+    <div class="tabs">
+      <button id="tabText" class="tab active" type="button">文本简谱输入</button>
+      <button id="tabXml" class="tab" type="button">五线谱文件（MusicXML / MXL）</button>
+    </div>
+
+    <div id="panelXml" style="display:none">
+      <div id="dropZone" class="drop">
+        点击选择文件，或把文件拖到这里<br>
+        <span class="muted">支持 MuseScore / Sibelius / Finale 导出的 .musicxml、.xml 和压缩的 .mxl（不支持拍照或扫描图片）</span>
+      </div>
+      <input type="file" id="xmlFile" accept=".musicxml,.xml,.mxl" style="display:none">
+      <div class="row">
+        <button id="loadBuiltinXmlBtn" type="button">载入内置五线谱示例</button>
+        <span id="fileNameText" class="muted">尚未选择文件</span>
+      </div>
+      <div id="partRow" class="row" style="display:none">
+        <label class="lbl" for="partSel">选择声部：</label>
+        <select id="partSel"></select>
+      </div>
+      <div id="staffRow" class="row" style="display:none">
+        <label class="lbl" for="staffSel">钢琴双谱表选择：</label>
+        <select id="staffSel">
+          <option value="all">全部谱表合并</option>
+          <option value="1">第 1 谱表（右手）</option>
+          <option value="2">第 2 谱表（左手）</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="lbl" for="octShiftSel">八度整体偏移：</label>
+        <select id="octShiftSel">
+          <option value="0">不偏移（默认）</option>
+          <option value="-2">降低 2 个八度</option>
+          <option value="-1">降低 1 个八度</option>
+          <option value="1">升高 1 个八度</option>
+          <option value="2">升高 2 个八度</option>
+        </select>
+        <span class="muted">仅当谱面高低音点整体差八度时使用</span>
+      </div>
+      <div class="row">
+        <label class="lbl" for="pitchModeSel">五线谱音高口径：</label>
+        <select id="pitchModeSel">
+          <option value="written">按记谱音高（笛子谱推荐）</option>
+          <option value="sounding">按实际音高（计入乐器移调 &lt;transpose&gt;）</option>
+        </select>
+      </div>
+      <div id="srcKeyInfo" class="muted"></div>
+    </div>
+
+    <div id="panelText">
+      <div class="row" id="srcKeyRow">
+        <label class="lbl" for="srcKeySel">输入简谱的原调：</label>
+        <select id="srcKeySel"></select>
+        <span class="muted">文本里写 <code class="k">1=G</code> 会以文本为准（可中途换调）</span>
+        <button id="fillSampleBtn" type="button">恢复示例文本</button>
+      </div>
+      <textarea id="textInput" rows="7" spellcheck="false"></textarea>
+      <details style="margin-top:10px">
+        <summary>展开：文本简谱写法速查</summary>
+        <table class="help">
+          <tr><th style="width:32%">要表达什么</th><th>怎么写（符号之间用空格分开）</th></tr>
+          <tr><td>普通音 / 休止</td><td><code class="k">5</code> = 四分音符（1 拍），<code class="k">0</code> = 四分休止</td></tr>
+          <tr><td>高低音点</td><td><code class="k">1'</code> = 高音 1，<code class="k">1''</code> = 倍高音；<code class="k">5,</code> = 低音 5，<code class="k">5,,</code> = 倍低音（也识别直接粘贴的 1̇、5̣）</td></tr>
+          <tr><td>减时线（八分/十六分）</td><td><code class="k">5_</code> = 八分，<code class="k">5__</code> = 十六分；连续同组音符自动连减时线，加 <code class="k">;</code> 可强制断开</td></tr>
+          <tr><td>附点</td><td><code class="k">5_.</code> = 附点八分，<code class="k">5.</code> = 附点四分</td></tr>
+          <tr><td>增时线（长音）</td><td><code class="k">5-</code> = 2 拍（1 条增时线），<code class="k">5--</code> = 3 拍，<code class="k">5---</code> = 4 拍；也可以分开写 <code class="k">5 - -</code>（长音不画附点；同时写附点和增时线如 <code class="k">5.-</code> 会按总拍数拆成标准音符并用延音线连上并提示）</td></tr>
+          <tr><td>三连音等连音</td><td><code class="k">t3[ 5_ 6_ 7_ ]</code> = 一拍三连音（组内按记谱音符写 <code class="k">_</code>，自动画一条减时线并在上方标 3）；五连音写 <code class="k">t5[ ... ]</code> 以此类推</td></tr>
+          <tr><td>延音线 / 连线</td><td><code class="k">5 ~ 5</code>（可跨小节、跨行）；连线用括号包住起止音，如 <code class="k">( 5 3 )</code></td></tr>
+          <tr><td>双音（高低两行）</td><td><code class="k">低音:高音</code>，例如 <code class="k">6:2'_</code>（各自带升降号、高低音点）</td></tr>
+          <tr><td>拍号与小节</td><td><code class="k">|</code> 划小节线；拍号直接写 <code class="k">3/4</code>（放小节开头或行首）；换行 = 简谱另起一行</td></tr>
+          <tr><td>多小节休止</td><td><code class="k">r21</code> = 21 小节休止长横条，后面小节号会自动加 21</td></tr>
+        </table>
+      </details>
+    </div>
+
+    <div class="row" style="margin-top:14px;border-top:1px solid #e5eaf2;padding-top:14px">
+      <label class="lbl" for="dstKeySel">转成目标调：</label>
+      <select id="dstKeySel"></select>
+      <button id="convertBtn" class="blue" type="button">立即转换</button>
+      <span class="muted">修改目标调后自动更新预览</span>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <label class="lbl">笛子指法快捷换算：</label>
+      <select id="diziKeySel">
+        <option value="G" selected>G 调笛</option>
+        <option value="C">C 调笛</option>
+        <option value="D">D 调笛</option>
+        <option value="F">F 调笛</option>
+        <option value="E">E 调笛</option>
+        <option value="A">A 调笛</option>
+        <option value="Bb">降B 调笛</option>
+      </select>
+      <select id="diziTongSel">
+        <option value="5" selected>筒音作 5</option>
+        <option value="2">筒音作 2</option>
+        <option value="1">筒音作 1</option>
+        <option value="3">筒音作 3</option>
+        <option value="6">筒音作 6</option>
+      </select>
+      <button id="applyDiziPresetBtn" type="button">设为该指法对应的 1=</button>
+      <span id="diziHint" class="muted">例如 G 调笛筒音作 2 → 目标调自动设为 1=C</span>
+    </div>
+  </div>
+
+  <div id="errBox" class="err" style="display:none"></div>
+
+  <div class="card">
+    <div id="statusLine" class="status">准备就绪</div>
+    <div id="warnBox" class="note ok">未发现问题</div>
+    <div class="row">
+      <button id="downloadPngBtn" class="primary" type="button">下载简谱 PNG 长图</button>
+      <button id="downloadA4Btn" class="blue" type="button">下载 A4 分页打印图</button>
+      <span id="imgDims" class="muted"></span>
+    </div>
+    <div class="muted" style="margin-bottom:8px">A4 分页为 300dpi（2480×3508/页），一页直接给 PNG，多页自动打包成一个 ZIP（解压即得每页图片，方便直接打印）。文本与调号选择会自动记忆在本地浏览器（localStorage）。</div>
+    <div class="canvasBox">
+      <canvas id="scoreCanvas"></canvas>
+    </div>
+
+    <details style="margin-top:14px" open>
+      <summary>文本版结果简谱（可复制再编辑，格式与上方输入一致）</summary>
+      <textarea id="outText" rows="6" spellcheck="false" readonly style="margin-top:8px;background:#fafbfc"></textarea>
+      <div class="row">
+        <button id="copyTextBtn" type="button">复制文本简谱</button>
+        <button id="downloadTxtBtn" type="button">下载 .txt 文本</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>使用说明与常见问题（MuseScore 怎么导出 MusicXML）</summary>
+      <ul style="font-size:14px;margin:8px 0;padding-left:20px">
+        <li><b>MuseScore 导出</b>：菜单「文件 → 导出…」，文件类型选 <b>MusicXML (*.musicxml)</b> 或 <b>MusicXML 压缩 (*.mxl)</b>，保存后上传到这里即可。Sibelius / Finale 同理选 MusicXML 导出。</li>
+        <li><b>多声部文件</b>：上传后会出现「选择声部」下拉框，选你吹的那一行（如梆笛 / 短膜笛）；整行休止的声部在 MusicXML 里通常仍存在。</li>
+        <li><b>小调怎么记</b>：简谱小调按关系大调记 <code class="k">1=</code>（例如 a 小调记 1=C，主音是 6）。五线谱含多声部复节奏时会合并到最多两行并给出提示，复杂复调建议先分声部导出。</li>
+        <li><b>八度谱号</b>：高低音点按 MusicXML 里的音高值计算。若发现所有音整体差一个八度（例如声部用了带 8 的谱号导出后不符你的读法），用上方「八度整体偏移」升降一个八度即可。</li>
+        <li><b>拍号与减时线口径</b>：所有拍号下均以四分音符为减时线/增时线的基本单位——八分音符始终画一条减时线、二分音符一条增时线（如 6/8 拍里 1 个八分音符 = 半拍画 <code class="k">5_</code>，1 个四分音符 = 1 拍画 <code class="k">5</code>）。三连音等按原谱 <code class="k">time-modification</code> 画记谱减时线并标数字。</li>
+        <li><b>乐器移调（transpose）</b>：降 B 单簧管等移调乐器的五线谱，默认按「记谱音高」转换；若要按实际发声音高转换，请在上方切换「按实际音高」。</li>
+        <li><b>图片 / PDF 五线谱为什么不支持</b>：拍照或扫描五线谱需要专门的识谱（OMR）识别，容易认错音高和节奏；MusicXML 是制谱软件直接导出的数字乐谱，音高节奏准确。</li>
+        <li><b>传到手机 / 分享给别人</b>：这个文件本身就是全部程序，微信发文件后用手机浏览器（或电脑双击）打开即可使用；也可以托管到 GitHub Pages 变成网址。</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<script>
+/*__CORE_JS__*/
+</script>
+<script>
+/*__RENDER_JS__*/
+</script>
+<script>
+/*__APP_JS__*/
+</script>
+</body>
+</html>
