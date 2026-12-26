@@ -469,7 +469,29 @@
     return m;
   }
 
-  // 自适应高度的单张长图（自动限制像素总量与边长，兼容手机 Safari 画布上限）
+  // Safari 等浏览器画布超限时不报错而是画空白：用探针画 1x1 像素并读回 alpha 实测（结果按尺寸缓存）
+  const fitCache = new Map();
+  function canvasFits(canvas, w, h) {
+    if (w * h <= 4096 * 2048) return true;
+    if (!canvas.ownerDocument) return true; // Node stub 测试环境无 DOM
+    const key = w + 'x' + h;
+    if (!fitCache.has(key)) {
+      let ok = false;
+      const probe = canvas.ownerDocument.createElement('canvas');
+      try {
+        probe.width = w;
+        probe.height = h;
+        const pctx = probe.getContext('2d');
+        pctx.fillRect(0, 0, 1, 1);
+        ok = pctx.getImageData(0, 0, 1, 1).data[3] === 255;
+      } catch (e) { ok = false; }
+      probe.width = probe.height = 0;
+      fitCache.set(key, ok);
+    }
+    return fitCache.get(key);
+  }
+
+  // 自适应高度的单张长图：先按像素预算定上限，再用探针逐级实测可用像素比，双保险
   function renderToCanvas(canvas, vm, opts) {
     opts = opts || {};
     const fnt = makeFonts();
@@ -505,10 +527,14 @@
 
     const maxPx = opts.maxPixels || 14000000;
     const maxSide = 8192;
-    let PR = Math.min(2, maxSide / W, maxSide / logicalH, Math.sqrt(maxPx / (W * logicalH)));
-    PR = Math.max(0.25, Math.round(PR * 1000) / 1000);
-    canvas.width = Math.max(1, Math.round(W * PR));
-    canvas.height = Math.max(1, Math.round(logicalH * PR));
+    let prCap = Math.min(2, maxSide / W, maxSide / logicalH, Math.sqrt(maxPx / (W * logicalH)));
+    const rawCand = [prCap, 2, 1.5, 1, 0.75, 0.5, 0.35, 0.25, 0.18, 0.12, 0.08];
+    const cand = rawCand.filter((v, i) => v <= prCap + 1e-6 && rawCand.indexOf(v) === i).sort((a, b) => b - a);
+    let pixelRatio = cand.find(x => canvasFits(canvas, Math.max(1, Math.floor(W * x)), Math.max(1, Math.floor(logicalH * x))));
+    if (!pixelRatio) throw new Error('乐谱太长，超过当前浏览器画布上限，请分段转换或使用 A4 分页导出');
+    const PR = pixelRatio;
+    canvas.width = Math.max(1, Math.floor(W * PR));
+    canvas.height = Math.max(1, Math.floor(logicalH * PR));
     if (canvas.style) {
       canvas.style.width = '100%';
       canvas.style.height = 'auto';
@@ -526,7 +552,7 @@
       drawSystem(ctx, fnt, vm, si, ys[si], C.GN * s, C.GG * s, C.GB * s, posMap, null);
     }
     drawTiesAndSlurs(ctx, vm, posMap, makeMeasureOf(vm), W);
-    return { W, H: logicalH, PR, scales };
+    return { W, H: logicalH, PR, pixelRatio: PR, scales };
   }
 
   function canvasToPngBytes(cv) {

@@ -134,6 +134,10 @@
           pitchMode: $('pitchModeSel') ? $('pitchModeSel').value : 'written',
         });
       }
+      if (vm.sourceType === 'xml') {
+        $('staffRow').style.display = vm.staves > 1 ? '' : 'none';
+        if (vm.staves <= 1) $('staffSel').value = 'all';
+      }
       if (!vm.systems.length || !vm.measureRange) {
         showError('没有解析到音符。请检查输入格式（简谱里每个音之间用空格分开）。');
         return;
@@ -156,7 +160,8 @@
       renderWarnings(vm.warnings);
       const txt = Core.serializeText(vm);
       $('outText').value = txt;
-      $('imgDims').textContent = '图片尺寸：' + canvas.width + ' × ' + canvas.height + ' 像素（PNG 高清，可直接保存打印）';
+      $('imgDims').textContent = '图片尺寸：' + canvas.width + ' × ' + canvas.height + ' 像素' +
+        (info && info.pixelRatio >= 1.99 ? '（PNG 高清，可直接保存打印）' : '（长谱已自动降低分辨率；高清打印请用「下载 A4 分页打印图」）');
     } catch (err) {
       showError('处理出错：' + (err && err.message ? err.message : String(err)));
     }
@@ -224,7 +229,7 @@
   $('tabXml').addEventListener('click', () => setTab('xml'));
   $('dstKeySel').addEventListener('change', runConvert);
   $('srcKeySel').addEventListener('change', runConvert);
-  $('partSel').addEventListener('change', runConvert);
+  $('partSel').addEventListener('change', () => { $('staffSel').value = 'all'; runConvert(); });
   $('staffSel').addEventListener('change', runConvert);
   $('octShiftSel').addEventListener('change', runConvert);
   $('textInput').addEventListener('input', scheduleConvert);

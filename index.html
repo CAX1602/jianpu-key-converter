@@ -275,7 +275,8 @@
     let diff = mod(pc - NAT_PC[letter], 12);
     if (diff > 6) diff -= 12;
     const a = diff - diatonicAlter(letter, key);
-    const o = Math.floor((midi - doMidiOf(key)) / 12);
+    // 八度按扣除升降号后的唱名基准算，保证 b1、#7 等反推 midi 严格相等
+    const o = Math.floor((midi - a - doMidiOf(key)) / 12);
     return { d: digit, a, o };
   }
 
@@ -298,6 +299,7 @@
     '0.75': { ulv: 1, dot: true, dash: 0 },
     '1': { ulv: 0, dot: false, dash: 0 },
     '1.5': { ulv: 0, dot: true, dash: 0 },
+    '0.0625': { ulv: 4, dot: false, dash: 0 },
   };
 
   function isStandardSingle(B) {
@@ -319,22 +321,20 @@
   }
 
   const STANDARD_PIECES = [4, 3, 2, 1.5, 1, 0.75, 0.5, 0.375, 0.25, 0.1875, 0.125, 0.0625];
+  // 只在能精确拆尽时拆（二进制分母时值精确到 1/64）；拆不尽返回 [B] 保留原拍数，绝不丢余数
   function splitBeatsStandard(B) {
     if (isStandardSingle(B)) return [B];
     const out = [];
     let rest = B;
     let guard = 0;
-    while (rest > 1e-6 && guard++ < 64) {
+    while (rest > 1e-9 && guard++ < 64) {
       let p = null;
-      for (const u of STANDARD_PIECES) if (u <= rest + 1e-6) { p = u; break; }
-      if (!p) {
-        if (out.length) { rest = 0; break; }
-        break;
-      }
+      for (const u of STANDARD_PIECES) if (u <= rest + 1e-9) { p = u; break; }
+      if (!p) break;
       out.push(p);
-      rest = Math.round((rest - p) * 1000000) / 1000000;
+      rest = rest - p;
     }
-    return out.length ? out : [B];
+    return Math.abs(rest) < 1e-9 && out.length ? out : [B];
   }
 
   function ulvFromType(ty) {
@@ -364,8 +364,17 @@
     return mod(key.tonicLetter + s.d - 1, 7);
   }
 
+  // 目标调与原调相差超过 6 个五度时，换用目标调的等音调字母视角拼写，避免满谱重升 / 重降
+  function respellKey(dstKey, srcKey) {
+    if (!srcKey || srcKey.fifths == null || dstKey.fifths == null) return dstKey;
+    const diff = dstKey.fifths - srcKey.fifths;
+    if (Math.abs(diff) <= 6) return dstKey;
+    const fifths = dstKey.fifths - 12 * Math.sign(diff);
+    return { name: dstKey.name, tonicPc: dstKey.tonicPc, tonicLetter: mod(4 * fifths, 7), fifths };
+  }
+
   function transposePitch(p, srcKey, dstKey) {
-    return pitchToSpec(p.midi, p.letter, dstKey);
+    return pitchToSpec(p.midi, p.letter, respellKey(dstKey, srcKey));
   }
 
   function transposeSpecInKey(s, srcKey, dstKey) {
@@ -417,33 +426,53 @@
   }
 
   function applyDur(e, B, keepShape) {
-    if (keepShape || e.tupletLabel) { e.B = B; return; }
+    e.B = B;
+    if (keepShape || e.tupletLabel) return;
     const dp = durationParams(B, null);
-    e.ulv = dp.ulv; e.dot = dp.dot; e.dash = dp.dash; e.B = dp.B;
+    e.ulv = dp.ulv; e.dot = dp.dot; e.dash = dp.dash;
   }
 
-  function expandNonStandard(ev, ties, warnings, warningsOnce) {
+  function warnDurations(measures, warnings) {
+    let tupShown = false;
+    for (const m of measures) {
+      for (const e of m.ev) {
+        if (e.k !== 'n' && e.k !== 'r') continue;
+        const nom = e.tupletLabel ? (e._nomB || e.B) : e.B;
+        if (!isStandardSingle(nom)) {
+          warnings.push('第 ' + m.number + ' 小节有 ' + (Math.round(e.B * 1000) / 1000) + ' 拍的音，一个标准音符写不出，已按近似时值画，请核对');
+        }
+        if (e.tupletLabel && !isStandardSingle(e._nomB || 1) && !tupShown) { warnings.push('部分连音内有复附点等非标准时值，已拆段处理，请核对'); tupShown = true; }
+      }
+    }
+  }
+
+  function expandNonStandard(ev, ties, warnings) {
     const out = [];
     const mapLast = new Map();
     let warnShown = false;
     for (const e of ev) {
-      if ((e.k !== 'n' && e.k !== 'r') || e.tupletLabel || isStandardSingle(e.B)) { out.push(e); continue; }
-      const pieces = splitBeatsStandard(e.B);
+      const nomB = e.tupletLabel ? (e._nomB || e.B) : e.B;
+      if ((e.k !== 'n' && e.k !== 'r') || isStandardSingle(nomB)) { out.push(e); continue; }
+      const pieces = splitBeatsStandard(nomB);
       if (pieces.length <= 1) { out.push(e); continue; }
       const origTieMidis = e._tieMidis || [];
+      const ratio = e.tupletLabel ? (e._tupRatio || 1) : 1;
       const subEv = [];
       const origB = e.B;
       pieces.forEach((pb, idx) => {
         const sub = idx === 0 ? e : Object.assign({}, e);
-        applyDur(sub, pb);
+        applyDur(sub, pb * ratio, !!e.tupletLabel);
+        if (e.tupletLabel) {
+          const dp = durationParams(pb, null);
+          sub.ulv = dp.ulv; sub.dot = dp.dot; sub.dash = dp.dash;
+          sub._nomB = pb;
+        }
         sub.nb = idx === 0 ? e.nb : true;
         sub._tieMidis = idx === pieces.length - 1 ? origTieMidis : [];
         if (idx > 0) {
           sub.accent = false;
           sub.grace = null;
           delete sub._graceSrc;
-          delete sub.tupletGroupId;
-          delete sub.tupletLabel;
         }
         subEv.push(sub);
       });
@@ -456,8 +485,8 @@
       }
       for (const sub of subEv) out.push(sub);
       if (!warnShown && warnings) {
-        warnings.push('部分记号不是单一标准时值（如同时写附点与增时线），已自动拆成标准音符并用延音线连接（如 ' +
-          Math.round(origB * 1000) / 1000 + ' 拍拆为 ' + pieces.join(' + ') + ' 拍）；若想写整 3 拍请直接写 5--');
+        warnings.push('部分记号不是单一标准时值（如复附点或同时写附点与增时线），已自动拆成 ' + pieces.join(' + ') +
+          ' 拍并用延音线连接（示例原 ' + (Math.round(origB * 1000) / 1000) + ' 拍）');
         warnShown = true;
       }
     }
@@ -467,6 +496,8 @@
   // 文本简谱解析：输出的是已按 dstKey 移调完成的 vm
   function parseJianpuText(text, initKey, dstKey) {
     let s = String(text)
+      .replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .replace(/[—–−]/g, '-')
       .replace(/[’‘]/g, "'").replace(/＿/g, '_').replace(/．/g, '.')
       .replace(/－/g, '-').replace(/｜/g, '|').replace(/♯/g, '#').replace(/♭/g, 'b')
       .replace(/̇/g, "'").replace(/̣/g, ',')
@@ -478,6 +509,11 @@
     let curKey = initKey;
     let curMeter = [4, 4];
     const firstSrcKey = initKey;
+    const slurStack = [];
+    const tupStack = [];
+    let tupSeq = 0;
+    let lastNote = null;
+    let tieFrom = null;
 
     for (const rawLine of s.split(/\r?\n/)) {
       const line = rawLine.trim();
@@ -491,11 +527,7 @@
       }
       const measures = [];
       let ev = [];
-      const slurStack = [];
-      let lastNote = null;
-      let tieFrom = null;
       let pendingNb = false;
-      const tupStack = [];
 
       const flush = () => {
         if (!ev.length) return;
@@ -509,20 +541,14 @@
         const tk = tokens[ti];
         if (!tk) continue;
         if (tk === '|' || tk === '||') { flush(); continue; }
-        const mk = tk.match(/^1=([A-G][#b]*)$/);
+        // 支持 1=Bb、1=bB、1=♭B（半角化后）、前后升降号；小节中间换调不强行切小节
+        const mk = (tk === '1=' ? tk + (tokens[ti + 1] || '') : tk).match(/^1=([#b]*)([A-G])([#b]*)$/);
         if (mk) {
-          flush();
-          try { curKey = keyFromName(mk[1]); } catch (err) { warnings.push(err.message); }
+          if (tk === '1=') ti++;
+          try { curKey = keyFromName(mk[2] + mk[1] + mk[3]); } catch (err) { warnings.push(err.message); }
           continue;
         }
-        if (tk === '1=') {
-          const nm = tokens[ti + 1];
-          if (nm && /^[A-G][#b]*$/.test(nm)) {
-            ti++; flush();
-            try { curKey = keyFromName(nm); } catch (err) { warnings.push(err.message); }
-          }
-          continue;
-        }
+        if (tk === '1=') { warnings.push('忽略不完整的调号写法 1='); continue; }
         const mm = tk.match(/^(\d+)\/(\d+)$/);
         if (mm) {
           if (ev.length) flush();
@@ -540,7 +566,7 @@
         if (tkm) {
           const n = parseInt(tkm[1], 10);
           if (n < 2) { warnings.push('连音数至少为 2：' + tk); continue; }
-          tupStack.push({ actual: n, normal: defaultNormalNotes(n), label: String(n), id: 'tt-' + curKey.tonicPc + '-' + measures.length + '-' + ti });
+          tupStack.push({ actual: n, normal: defaultNormalNotes(n), label: String(n), id: 'tt-' + (++tupSeq) });
           continue;
         }
         if (tk === ']') {
@@ -585,6 +611,7 @@
         if (restSrc === '0' || (restSrc.indexOf(':') < 0 && restSrc.replace(/[#'|,]/g, '') === '0')) {
           const r = { k: 'r' };
           applyDur(r, effB, !!tup);
+          if (tup) r._nomB = B, r._tupRatio = tup.normal / tup.actual;
           if (tup) { r.ulv = ulvN; r.dot = dotB; r.dash = dashN; r.tupletGroupId = tup.id; r.tupletLabel = tup.label; }
           ev.push(r);
           pendingNb = false;
@@ -613,18 +640,27 @@
           _srcPitches: pitches, _srcKey: curKey,
         };
         applyDur(ne, effB, !!tup);
-        if (tup) { ne.ulv = ulvN; ne.dot = dotB; ne.dash = dashN; ne.tupletGroupId = tup.id; ne.tupletLabel = tup.label; }
+        if (tup) {
+          ne.ulv = ulvN; ne.dot = dotB; ne.dash = dashN; ne.tupletGroupId = tup.id; ne.tupletLabel = tup.label;
+          ne._nomB = B; ne._tupRatio = tup.normal / tup.actual;
+        }
         for (const open of slurStack) if (!open.from) open.from = ne;
-        if (tieFrom) { ties.push({ from: tieFrom, to: ne, midis: tieFrom._srcPitches.slice(0, 1).map(p => p.midi) }); tieFrom = null; }
+        if (tieFrom) {
+          const fromMidis = tieFrom._srcPitches.map(p => p.midi);
+          const same = fromMidis.filter(m => pitches.some(p => p.midi === m));
+          if (!same.length) warnings.push('延音线 ~ 两端音高不同：' + tk + '（不同音之间请用括号连线）');
+          ties.push({ from: tieFrom, to: ne, midis: same.length ? same : fromMidis.slice(0, 1) });
+          tieFrom = null;
+        }
         if (pendingNb) { ne.nb = true; pendingNb = false; }
         ev.push(ne);
         lastNote = ne;
       }
-      if (tupStack.length) warnings.push('有连音标记 tN[ 未写闭合 ]，已按已输入范围画出连音括线');
       flush();
-      if (slurStack.length) warnings.push('有未闭合的连线括号 (');
       if (measures.length) sysLists.push(measures);
     }
+    if (tupStack.length) warnings.push('有连音标记 tN[ 未写闭合 ]，已按已输入范围画出连音括线');
+    if (slurStack.length) warnings.push('有未闭合的连线括号 (');
 
     const allM = [];
     for (const l of sysLists) for (const m of l) allM.push(m);
@@ -636,6 +672,7 @@
     }
     for (const t of ties) if (!t._split && lastMap.has(t.from)) t.from = lastMap.get(t.from);
     for (const sl of slurs) if (lastMap.has(sl.from)) sl.from = lastMap.get(sl.from);
+    warnDurations(allM, warnings);
     assignMeasureNumbers(allM);
     assignDisplayMeters(allM);
     checkBeats(allM, warnings);
@@ -771,15 +808,17 @@
 
     const title = textOf(deepChildren(rootEl, 'work-title')[0]) ||
       textOf(deepChildren(rootEl, 'movement-title')[0]) || partInfo.name || '';
-    let tempo = null, tempoUnit = 'quarter';
-    const tempoEls = deepChildren(rootEl, 'per-minute');
-    if (tempoEls.length) {
-      const t = parseFloat(textOf(tempoEls[0]));
-      if (t) {
-        tempo = Math.round(t);
-        const met = deepChildren(rootEl, 'metronome')[0];
-        if (met) { const bu = textOf(child(met, 'beat-unit')); if (bu) tempoUnit = bu; }
-      }
+    // 表头固定画四分音符 ♩，把 ♩.=60、♪=120 等折算为每分钟四分音符数
+    let tempo = null;
+    const tempoUnit = 'quarter';
+    const met = deepChildren(rootEl, 'metronome').find(el => child(el, 'per-minute'));
+    if (met) {
+      const t = parseFloat(textOf(child(met, 'per-minute')));
+      const unit = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25 }[textOf(child(met, 'beat-unit'))] || 1;
+      if (t) tempo = Math.round(t * unit * (child(met, 'beat-unit-dot') ? 1.5 : 1));
+    } else {
+      const snd = deepChildren(rootEl, 'sound').find(el => el.getAttribute('tempo'));
+      if (snd) { const t = parseFloat(snd.getAttribute('tempo')); if (t) tempo = Math.round(t); }
     }
 
     let divisions = 1, fifths = firstFifthsOf(children(partEl, 'measure')), meter = [4, 4], staves = 1;
@@ -819,6 +858,12 @@
       return { midi: 12 * (oct + 1) + NAT_PC[L] + alter + octShift, letter: L };
     };
 
+    const hasBeams = deepChildren(partEl, 'beam').length > 0;
+    const jumps = [['repeat', '反复'], ['ending', '跳房子'], ['segno', 'Segno'], ['coda', 'Coda']]
+      .filter(([tag]) => deepChildren(partEl, tag).length).map(x => x[1]);
+    if (deepChildren(partEl, 'sound').some(el => el.getAttribute('dacapo') || el.getAttribute('dalsegno'))) jumps.push('D.C./D.S.');
+    if (jumps.length) warnings.push('谱中有反复或跳转记号（' + jumps.join('、') + '），本工具不输出，请对照原谱补上');
+    const graceQueue = []; // 跨小节累积，归到紧接的主音所在 slot
     const measureEls = children(partEl, 'measure');
     for (let mi = 0; mi < measureEls.length; mi++) {
       const me = measureEls[mi];
@@ -879,9 +924,18 @@
       const mrEls = deepChildren(me, 'multiple-rest');
       if (mrEls.length) {
         const cnt = parseInt(textOf(mrEls[0]), 10);
-        if (cnt > 0) {
+        if (cnt > 0 && !deepChildren(me, 'pitch').length) {
+          // MusicXML 规范：后面 cnt-1 个休止小节仍逐个写在文件里，需跳过；同时兼容省略它们的文件
+          let span = 1;
+          while (span < cnt) {
+            const nx = measureEls[mi + 1];
+            const nxNum = nx ? parseInt(nx.getAttribute('number'), 10) : NaN;
+            if (span === 1 && (!nx || (explicitNumber !== null && nxNum >= explicitNumber + cnt))) { span = cnt; break; }
+            if (!nx || ['pitch', 'time', 'key', 'multiple-rest'].some(t => deepChildren(nx, t).length)) break;
+            mi++; span++;
+          }
           const m = {
-            ev: [{ k: 'mr', count: cnt }], meter: meter.slice(), span: cnt, number: null,
+            ev: [{ k: 'mr', count: span }], meter: meter.slice(), span, number: null,
             explicitNumber, _meEl: me, dyn: uniq(dynHere),
           };
           measures.push(m);
@@ -902,11 +956,9 @@
       const slots = new Map();
       let activeTup = null, tupCounter = 0;
       let pos = 0, maxPos = 0, lastOnset = null;
-      const graceQueue = [];
-
       const ensureSlot = (onset) => {
         if (!slots.has(onset)) {
-          slots.set(onset, { pos: onset, pitches: [], dur: 0, rest: true, accent: false, tieMidis: [] });
+          slots.set(onset, { pos: onset, pitches: [], dur: 0, rest: true, accent: false, tieMidis: [], graces: [], nomDur: 0 });
         }
         return slots.get(onset);
       };
@@ -968,7 +1020,7 @@
         }
 
         if (isRest) {
-          if (!slot.pitches.length) { slot.rest = true; slot.dur = Math.max(slot.dur, durDiv); }
+          if (!slot.pitches.length) { slot.rest = true; slot.dur = Math.max(slot.dur, durDiv); slot.nomDur = Math.max(slot.nomDur, durDiv); }
         } else {
           const p = child(nd, 'pitch');
           let pitchInfo = null;
@@ -976,9 +1028,11 @@
           if (!pitchInfo) {
             if (!nonPitchedWarned) { warnings.push('部分音符缺少标准音高（unpitched/打击乐），已跳过'); nonPitchedWarned = true; }
           } else {
-            slot.rest = false;
+            if (slot.rest) { slot.rest = false; slot.dur = 0; slot.nomDur = 0; } // 别声部同刻休止的时值不套用给音符
             slot.pitches.push(pitchInfo);
             slot.dur = Math.max(slot.dur, durDiv);
+            slot.nomDur = Math.max(slot.nomDur, durDiv);
+            if (graceQueue.length) slot.graces.push(...graceQueue.splice(0));
             if (tieStart) slot.tieMidis.push(pitchInfo.midi);
           }
         }
@@ -1005,7 +1059,9 @@
         }
         const bms = children(nd, 'beam').concat(deepChildren(nt, 'beam'));
         for (const bm of bms) {
-          if ((bm.getAttribute('number') || '1') === '1' && textOf(bm) === 'begin') slot.beamBegin = true;
+          if ((bm.getAttribute('number') || '1') !== '1') continue;
+          if (textOf(bm) === 'begin') slot.beamBegin = true;
+          else if (textOf(bm) === 'continue' || textOf(bm) === 'end') slot.beamCont = true;
         }
 
         for (const se of slurEvents) {
@@ -1019,7 +1075,12 @@
         if (!isChord) { lastOnset = on; pos += durDiv; maxPos = Math.max(maxPos, pos); }
       }
 
-      const ordered = Array.from(slots.values()).sort((a, b) => a.pos - b.pos).filter(s => s.dur > 0 || s.pitches.length);
+      // 另一声部还在发声时，该声部的休止不打断长音（不产生多余休止槽）
+      let sounding = null;
+      const ordered = Array.from(slots.values()).sort((a, b) => a.pos - b.pos).filter(s => {
+        if (s.pitches.length) { sounding = s; return true; }
+        return s.dur > 0 && !(sounding && s.pos < sounding.pos + sounding.dur - 1e-6);
+      });
         const beatUnitQuarters = 1; // 减时线/增时线以四分音符为基本单位，与文本简谱及乐理定义一致
       const ev = [];
       const slotEventMap = new Map();
@@ -1061,12 +1122,11 @@
             ne.dash = 0;
             ne.tupletGroupId = s.tupGroup.id;
             ne.tupletLabel = s.tupGroup.label;
+            ne._nomB = b * (s.tupGroup.actual / s.tupGroup.normal); // 还原为记谱时值（去掉连音缩短比例）
+            ne._tupRatio = s.tupGroup.normal / s.tupGroup.actual;
           }
-          if (graceQueue.length) {
-            ne._graceSrc = graceQueue.map(g => [g]);
-            graceQueue.length = 0;
-          }
-          if (s.beamBegin) ne.nb = true;
+          if (s.graces && s.graces.length) ne._graceSrc = s.graces.map(g => [g]);
+          if (s.beamBegin || (hasBeams && !s.beamCont)) ne.nb = true;
         }
         if (!ne.tupletLabel) {
           const ex = expandNonStandard([ne], splitTies, null);
@@ -1074,10 +1134,10 @@
             sub._slotRef = s;
             ev.push(sub);
           }
-          slotEventMap.set(s, ex.ev[0]);
+          slotEventMap.set(s, { first: ex.ev[0], last: ex.ev[ex.ev.length - 1] });
         } else {
           ev.push(ne);
-          slotEventMap.set(s, ne);
+          slotEventMap.set(s, { first: ne, last: ne });
         }
         cursor = Math.max(cursor, s.pos + useDur);
       }
@@ -1119,13 +1179,15 @@
     const slurs = [];
     for (const [sa, sb] of slurPairsRaw) {
       const a = slotToEv.get(sa), b = slotToEv.get(sb);
-      if (a && b && a !== b) slurs.push({ from: a, to: b });
+      if (a && b && a.first && b.last && a.first !== b.last) slurs.push({ from: a.first, to: b.last });
     }
 
     assignMeasureNumbers(measures);
     assignDisplayMeters(measures);
     checkBeats(measures, warnings);
-    if (ties.some(t => t._split)) warnings.push('部分音符因原谱时值或非标准拆分出现了多段延音相连（总时值不变）');
+    if (ties.some(t => t._split)) warnings.push('部分复附点或非常规时值已自动拆成标准音符并用延音线连接（总拍数不变）');
+    warnDurations(measures, warnings);
+    if (graceQueue.length) warnings.push('曲末有 ' + graceQueue.length + ' 个倚音后面没有主音，已略去');
     if (sawMinor) warnings.push('原调号含小调（mode=minor），按关系大调 1= 记谱（主音唱作 6）');
 
     const breakSetM = new Set();
@@ -1199,18 +1261,13 @@
 
   function serializeText(vm) {
     const lines = ['1=' + vm.dstKey.name];
+    const notes = [];
+    for (const sys of vm.systems) for (const m of sys.measures) for (const e of m.ev) if (e.k === 'n') notes.push(e);
+    const nextOf = new Map(notes.map((e, i) => [e, notes[i + 1]]));
+    const tieFromSet = new Set(vm.ties.filter(t => nextOf.get(t.from) === t.to).map(t => t.from));
+    const count = list => list.reduce((map, e) => map.set(e, (map.get(e) || 0) + 1), new Map());
+    const slStart = count(vm.slurs.map(sl => sl.from)), slEnd = count(vm.slurs.map(sl => sl.to));
     for (const sys of vm.systems) {
-      const inSys = new Set();
-      for (const m of sys.measures) for (const e of m.ev) inSys.add(e);
-      const tieFromSet = new Set(vm.ties.filter(t => inSys.has(t.from) && inSys.has(t.to)).map(t => t.from));
-      const slStart = new Map(), slEnd = new Map();
-      for (const sl of vm.slurs) {
-        if (!inSys.has(sl.from) || !inSys.has(sl.to)) continue;
-        if (!slStart.has(sl.from)) slStart.set(sl.from, []);
-        slStart.get(sl.from).push(sl);
-        if (!slEnd.has(sl.to)) slEnd.set(sl.to, []);
-        slEnd.get(sl.to).push(sl);
-      }
       const parts = [];
       for (const m of sys.measures) {
         const dbl = m.ev.some(e => e.k === 'n' && e.lo && e.hi);
@@ -1224,12 +1281,12 @@
             prevTup = tid;
           }
           if (e.nb && !e.tupletLabel && e.k === 'n' && e.ulv && prevUl) toks.push(';');
-          if (slStart.has(e)) toks.push('(');
+          for (let k = slStart.get(e) || 0; k > 0; k--) toks.push('(');
           if (e.k === 'mr') toks.push('r' + e.count);
           else if (e.k === 'r') toks.push('0' + durSuffix(e));
           else if (dbl && e.lo) toks.push(specLabel(e.lo) + ':' + specLabel(e.hi) + durSuffix(e));
           else toks.push(specLabel(e.hi || e.lo) + durSuffix(e));
-          if (slEnd.has(e)) toks.push(')');
+          for (let k = slEnd.get(e) || 0; k > 0; k--) toks.push(')');
           if (e.k === 'n' && tieFromSet.has(e)) toks.push('~');
           prevUl = e.k === 'n' && !!e.ulv;
         }
@@ -1295,8 +1352,16 @@
     throw new Error('.mxl 使用了不支持的压缩方式 ' + entry.method);
   }
 
+  function utf16Label(u8) {
+    if ((u8[0] === 0xff && u8[1] === 0xfe) || (u8[0] === 0x3c && u8[1] === 0)) return 'utf-16le';
+    if ((u8[0] === 0xfe && u8[1] === 0xff) || (u8[0] === 0 && u8[1] === 0x3c)) return 'utf-16be';
+    return null;
+  }
+
   async function readScoreTextFromBytes(bytes) {
     const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const u16 = utf16Label(u8);
+    if (u16) return new TextDecoder(u16).decode(u8);
     let i = 0;
     while (i < u8.length && (u8[i] === 0xef || u8[i] === 0xbb || u8[i] === 0xbf || u8[i] <= 32)) i++;
     if (u8[i] === 0x3c) return new TextDecoder('utf-8').decode(u8);
@@ -1312,7 +1377,8 @@
       let entry = targetPath ? entries.find(e => e.name === targetPath) : null;
       if (!entry) entry = entries.find(e => /\.(musicxml|xml)$/i.test(e.name) && e.name.indexOf('META-INF/') !== 0);
       if (!entry) throw new Error('.mxl 压缩包里没有找到乐谱 XML 文件');
-      return new TextDecoder('utf-8').decode(await readZipEntryBytes(u8, entry));
+      const xmlBytes = await readZipEntryBytes(u8, entry);
+      return new TextDecoder(utf16Label(xmlBytes) || 'utf-8').decode(xmlBytes);
     }
     throw new Error('无法识别的文件格式：请上传 .musicxml / .xml / .mxl 文件');
   }
@@ -1887,7 +1953,29 @@
     return m;
   }
 
-  // 自适应高度的单张长图（自动限制像素总量与边长，兼容手机 Safari 画布上限）
+  // Safari 等浏览器画布超限时不报错而是画空白：用探针画 1x1 像素并读回 alpha 实测（结果按尺寸缓存）
+  const fitCache = new Map();
+  function canvasFits(canvas, w, h) {
+    if (w * h <= 4096 * 2048) return true;
+    if (!canvas.ownerDocument) return true; // Node stub 测试环境无 DOM
+    const key = w + 'x' + h;
+    if (!fitCache.has(key)) {
+      let ok = false;
+      const probe = canvas.ownerDocument.createElement('canvas');
+      try {
+        probe.width = w;
+        probe.height = h;
+        const pctx = probe.getContext('2d');
+        pctx.fillRect(0, 0, 1, 1);
+        ok = pctx.getImageData(0, 0, 1, 1).data[3] === 255;
+      } catch (e) { ok = false; }
+      probe.width = probe.height = 0;
+      fitCache.set(key, ok);
+    }
+    return fitCache.get(key);
+  }
+
+  // 自适应高度的单张长图：先按像素预算定上限，再用探针逐级实测可用像素比，双保险
   function renderToCanvas(canvas, vm, opts) {
     opts = opts || {};
     const fnt = makeFonts();
@@ -1923,10 +2011,14 @@
 
     const maxPx = opts.maxPixels || 14000000;
     const maxSide = 8192;
-    let PR = Math.min(2, maxSide / W, maxSide / logicalH, Math.sqrt(maxPx / (W * logicalH)));
-    PR = Math.max(0.25, Math.round(PR * 1000) / 1000);
-    canvas.width = Math.max(1, Math.round(W * PR));
-    canvas.height = Math.max(1, Math.round(logicalH * PR));
+    let prCap = Math.min(2, maxSide / W, maxSide / logicalH, Math.sqrt(maxPx / (W * logicalH)));
+    const rawCand = [prCap, 2, 1.5, 1, 0.75, 0.5, 0.35, 0.25, 0.18, 0.12, 0.08];
+    const cand = rawCand.filter((v, i) => v <= prCap + 1e-6 && rawCand.indexOf(v) === i).sort((a, b) => b - a);
+    let pixelRatio = cand.find(x => canvasFits(canvas, Math.max(1, Math.floor(W * x)), Math.max(1, Math.floor(logicalH * x))));
+    if (!pixelRatio) throw new Error('乐谱太长，超过当前浏览器画布上限，请分段转换或使用 A4 分页导出');
+    const PR = pixelRatio;
+    canvas.width = Math.max(1, Math.floor(W * PR));
+    canvas.height = Math.max(1, Math.floor(logicalH * PR));
     if (canvas.style) {
       canvas.style.width = '100%';
       canvas.style.height = 'auto';
@@ -1944,7 +2036,7 @@
       drawSystem(ctx, fnt, vm, si, ys[si], C.GN * s, C.GG * s, C.GB * s, posMap, null);
     }
     drawTiesAndSlurs(ctx, vm, posMap, makeMeasureOf(vm), W);
-    return { W, H: logicalH, PR, scales };
+    return { W, H: logicalH, PR, pixelRatio: PR, scales };
   }
 
   function canvasToPngBytes(cv) {
@@ -2181,6 +2273,10 @@
           pitchMode: $('pitchModeSel') ? $('pitchModeSel').value : 'written',
         });
       }
+      if (vm.sourceType === 'xml') {
+        $('staffRow').style.display = vm.staves > 1 ? '' : 'none';
+        if (vm.staves <= 1) $('staffSel').value = 'all';
+      }
       if (!vm.systems.length || !vm.measureRange) {
         showError('没有解析到音符。请检查输入格式（简谱里每个音之间用空格分开）。');
         return;
@@ -2203,7 +2299,8 @@
       renderWarnings(vm.warnings);
       const txt = Core.serializeText(vm);
       $('outText').value = txt;
-      $('imgDims').textContent = '图片尺寸：' + canvas.width + ' × ' + canvas.height + ' 像素（PNG 高清，可直接保存打印）';
+      $('imgDims').textContent = '图片尺寸：' + canvas.width + ' × ' + canvas.height + ' 像素' +
+        (info && info.pixelRatio >= 1.99 ? '（PNG 高清，可直接保存打印）' : '（长谱已自动降低分辨率；高清打印请用「下载 A4 分页打印图」）');
     } catch (err) {
       showError('处理出错：' + (err && err.message ? err.message : String(err)));
     }
@@ -2271,7 +2368,7 @@
   $('tabXml').addEventListener('click', () => setTab('xml'));
   $('dstKeySel').addEventListener('change', runConvert);
   $('srcKeySel').addEventListener('change', runConvert);
-  $('partSel').addEventListener('change', runConvert);
+  $('partSel').addEventListener('change', () => { $('staffSel').value = 'all'; runConvert(); });
   $('staffSel').addEventListener('change', runConvert);
   $('octShiftSel').addEventListener('change', runConvert);
   $('textInput').addEventListener('input', scheduleConvert);

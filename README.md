@@ -10,7 +10,8 @@
 
 ## 特点
 
-- **完全本地运行**：没有后端、不请求任何 CDN。所有解析与绘图都在你自己的浏览器里完成，断网也能用。
+- **编码兼容**：支持 UTF-8 与 UTF-16 编码的 XML，以及 `.mxl` 内嵌 XML 的编码自动识别。
+- **反复记号提示**：原谱含反复、跳房子、Segno/Coda、D.C./D.S. 时明确给出提示（本工具按谱面顺序展开输出，不自动重复演奏记号）。：没有后端、不请求任何 CDN。所有解析与绘图都在你自己的浏览器里完成，断网也能用。
 - **两种输入**：
   - 五线谱：支持 MuseScore / Sibelius / Finale 导出的 `.musicxml`、`.xml` 与压缩包 `.mxl`（内置纯 JS 解压）。
   - 文本简谱：直接键入数字简谱，自动记忆上次编辑内容（`localStorage`），刷新不丢稿。
@@ -56,6 +57,7 @@
 | 减时线 | `5_`（八分）、`5__`（十六分）、`5___`（三十二分）；`;` 强制断开相邻减时线分组 |
 | 附点 | `5_.`（附点八分）、`5.`（附点四分） |
 | 增时线 | `5-`（2 拍）、`5--`（3 拍）、`5---`（4 拍）；同时写附点与增时线（如 `5.-`）会自动拆成标准音符并用延音线连接并提示 |
+| 换调 | `1=G`、`1=Bb`（也可写 `1=bB`、`1=♭B`）；全角符号（如 `（ ） ： ，`）自动转半角；小节中间换调不会额外断开小节 |
 | 延音线（tie） | `5 ~ 5`（可跨小节、跨行） |
 | 连线（slur） | `( 5 3 )` |
 | 三连音 / 连音组 | `t3[ 5_ 6_ 7_ ]`（组内按记谱音符写，自动画一条减时线并在上方标 3）；五连音写 `t5[ ... ]` |
@@ -89,8 +91,10 @@
 │   ├── test_core.js    # 核心音高、节奏、文本往返与 MusicXML 测试
 │   ├── test_zip.js     # .mxl 解压与多声部测试（读取 tests/fixtures）
 │   ├── test_v2.js      # 6/8、2/2、三连音、时值拆分、transpose、ZIP 写入器、画布像素测试
+│   ├── test_index.js   # 直接测试构建产物 index.html（防改源码漏构建，源自 PR #1）
+│   ├── test_stress.js  # 随机 MusicXML 压力测试：转换→导出文本→再导入反推音高与总时值
 │   └── fixtures/       # 测试夹具（由 make_fixtures.py 生成并已提交）
-├── .github/workflows/test.yml  # GitHub Actions：每次 push 自动在 Node 22 下跑全部测试
+├── .github/workflows/test.yml  # GitHub Actions：push 自动验证构建产物同步并在 Node 22 下跑全部测试
 └── LICENSE             # MIT License
 ```
 
@@ -101,10 +105,16 @@ python build.py
 node tests/test_core.js
 node tests/test_zip.js
 node tests/test_v2.js
+node tests/test_index.js
+node tests/test_stress.js
 
 # 提交并推送当前改动到 GitHub（Pages 与 CI 由 push 自动触发）
 PYTHONIOENCODING=utf-8 python publish_pages.py
 ```
+
+## 致谢
+
+感谢 [@GMyhf](https://github.com/GMyhf) 在 [PR #1](https://github.com/CAX1602/jianpu-key-converter/pull/1) 中贡献的八度边界（`b1`/`#7`）、跨调等音拼写、多小节休止重复、倚音归属、跨行连线、移调节拍速度、UTF-16 识别与画布实测探针等修复与测试（该 PR 已与后续源码化版本融合合并）。
 
 ## 许可证
 

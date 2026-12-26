@@ -13,8 +13,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run unit tests
+      - name: Verify built index.html matches src
+        run: |
+          python3 build.py
+          git diff --exit-code index.html
+      - name: Run unit and stress tests
         run: |
           node tests/test_core.js
           node tests/test_zip.js
           node tests/test_v2.js
+          node tests/test_index.js
+          node tests/test_stress.js
